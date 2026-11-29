@@ -1,35 +1,27 @@
 #[cfg(any(feature = "py", feature = "rs"))]
-use rand::Rng;
+use rand::{seq::SliceRandom, Rng};
 // 轻量级的安全局面，防住简单的内存读取攻击。假如不读源码，攻击者需要花一些时间。
 
-
 #[cfg(any(feature = "py", feature = "rs"))]
-fn encode(v: i32, rng: &mut rand::rngs::ThreadRng) -> (i32, i32, i32) {
-    let a = rng.gen_range(-2_0000_0000i32..2_0000_0001);
-    let b = rng.gen_range(-1_0000i32..1_0001);
-    let code = [
-        7, 1, 3, 14, 16, 17, 9, 11, 12, 5, 6, 13, 19, 19, 18, 15, 4, 8, 2, 0,
-    ][(v + 3) as usize];
-    let c = code + rng.gen_range(-1000_0000i32..1000_0001) * 20 - a - b;
-    (a, b, c)
+fn random_cell<R: Rng + ?Sized>(code: usize, rng: &mut R) -> [i32; 3] {
+    let a = rng.gen::<i32>();
+    let b = rng.gen::<i32>();
+    let c = a ^ b ^ code as i32;
+    [a, b, c]
 }
 
 #[cfg(any(feature = "py", feature = "rs"))]
-fn decode(a: i32, b: i32, c: i32) -> i32 {
-    let mut t = (a + b + c) % 20;
-    if t < 0 {
-        t += 20
-    }
-    t
+fn decode_cell(cell: [i32; 3]) -> usize {
+    (cell[0] ^ cell[1] ^ cell[2]) as usize
 }
 
 /// 安全局面的行
 #[cfg(any(feature = "py", feature = "rs"))]
 #[derive(Clone, Debug)]
 pub struct SafeBoardRow {
-    value_1: Vec<i32>,
-    value_2: Vec<i32>,
-    value_3: Vec<i32>,
+    cells: Vec<[i32; 3]>,
+    /// 逻辑下标到物理下标的随机置换，填充格不出现在这里。
+    order: Vec<usize>,
     table: [i32; 20],
     /// 迭代器的计数器
     counter: usize,
@@ -47,34 +39,53 @@ pub struct SafeBoard {
 #[cfg(any(feature = "py", feature = "rs"))]
 impl SafeBoardRow {
     pub fn new(v: Vec<i32>) -> SafeBoardRow {
-        let mut rng = rand::thread_rng();
-        let mut value_1 = vec![];
-        let mut value_2 = vec![];
-        let mut value_3 = vec![];
-        for i in v {
-            let (a, b, c) = encode(i, &mut rng);
-            value_1.push(a);
-            value_2.push(b);
-            value_3.push(c);
+        Self::new_with_rng(v, &mut rand::thread_rng())
+    }
+
+    fn new_with_rng<R: Rng + ?Sized>(v: Vec<i32>, rng: &mut R) -> SafeBoardRow {
+        let mut table: [i32; 20] = core::array::from_fn(|i| i as i32 - 3);
+        table.shuffle(rng);
+        let mut codes = [0usize; 20];
+        for (code, &value) in table.iter().enumerate() {
+            codes[(value + 3) as usize] = code;
+        }
+
+        let logical_len = v.len();
+        let physical_len = logical_len + rng.gen_range(0..=8);
+        let mut cells = Vec::with_capacity(physical_len);
+        for _ in 0..physical_len {
+            let code = rng.gen_range(0..20);
+            cells.push(random_cell(code, rng));
+        }
+        let mut order: Vec<usize> = (0..physical_len).collect();
+        order.shuffle(rng);
+        order.truncate(logical_len);
+        for (logical, value) in v.into_iter().enumerate() {
+            let physical = order[logical];
+            cells[physical] = random_cell(codes[(value + 3) as usize], rng);
         }
         SafeBoardRow {
-            value_1,
-            value_2,
-            value_3,
-            table: [
-                16, -2, 15, -1, 13, 6, 7, -3, 14, 3, 9, 4, 5, 8, 0, 12, 1, 2, 11, 10,
-            ],
+            cells,
+            order,
+            table,
             counter: 0,
         }
     }
+
+    fn logical_len(&self) -> usize {
+        self.order.len()
+    }
+
+    fn code_at(&self, index: usize) -> usize {
+        decode_cell(self.cells[self.order[index]])
+    }
+
+    fn value_at(&self, index: usize) -> &i32 {
+        &self.table[self.code_at(index)]
+    }
+
     pub fn into_vec(&self) -> Vec<i32> {
-        let mut row_vec = vec![];
-        for i in 0..self.value_1.len() {
-            let v = decode(self.value_1[i], self.value_2[i], self.value_3[i]) as usize;
-            let t = self.table[v];
-            row_vec.push(t);
-        }
-        row_vec
+        (0..self.logical_len()).map(|i| *self.value_at(i)).collect()
     }
 }
 
@@ -95,9 +106,7 @@ impl SafeBoard {
         for row in &self.value {
             let mut row_vec = vec![];
             for i in 0..self.get_column() {
-                let v = decode(row.value_1[i], row.value_2[i], row.value_3[i]) as usize;
-                let t = row.table[v];
-                row_vec.push(t);
+                row_vec.push(*row.value_at(i));
             }
             board_vec.push(row_vec);
         }
@@ -116,12 +125,7 @@ impl SafeBoard {
 impl std::ops::Index<usize> for SafeBoardRow {
     type Output = i32;
     fn index(&self, index: usize) -> &Self::Output {
-        let t = decode(
-            self.value_1[index],
-            self.value_2[index],
-            self.value_3[index],
-        ) as usize;
-        &self.table[t]
+        self.value_at(index)
     }
 }
 
@@ -129,14 +133,10 @@ impl std::ops::Index<usize> for SafeBoardRow {
 impl Iterator for SafeBoardRow {
     type Item = i32;
     fn next(&mut self) -> Option<Self::Item> {
-        if self.counter < self.value_1.len() {
-            let t = decode(
-                self.value_1[self.counter],
-                self.value_2[self.counter],
-                self.value_3[self.counter],
-            );
+        if self.counter < self.logical_len() {
+            let value = *self.value_at(self.counter);
             self.counter += 1;
-            Some(t)
+            Some(value)
         } else {
             None
         }
@@ -146,7 +146,7 @@ impl Iterator for SafeBoardRow {
 #[cfg(any(feature = "py", feature = "rs"))]
 impl ExactSizeIterator for SafeBoardRow {
     fn len(&self) -> usize {
-        self.value_1.len()
+        self.logical_len()
     }
 }
 
@@ -264,6 +264,69 @@ impl BoardSize for &SafeBoard {
     }
 }
 
+#[cfg(all(test, any(feature = "py", feature = "rs")))]
+mod tests {
+    use super::*;
+    use rand::{rngs::StdRng, SeedableRng};
 
+    #[test]
+    fn row_preserves_all_values_through_every_read_path() {
+        let values: Vec<i32> = (-3..=16).collect();
+        let row = SafeBoardRow::new_with_rng(values.clone(), &mut StdRng::seed_from_u64(7));
+        assert_eq!(row.into_vec(), values);
+        for (index, &value) in values.iter().enumerate() {
+            assert_eq!(row[index], value);
+        }
+        assert_eq!(row.clone().collect::<Vec<_>>(), values);
+    }
 
+    #[test]
+    fn equal_rows_have_different_physical_representations() {
+        let values = vec![-1, 0, 1, 2, -1, 0, 1, 2];
+        let first = SafeBoardRow::new_with_rng(values.clone(), &mut StdRng::seed_from_u64(11));
+        let second = SafeBoardRow::new_with_rng(values.clone(), &mut StdRng::seed_from_u64(29));
+        assert_eq!(first.into_vec(), values);
+        assert_eq!(second.into_vec(), values);
+        assert!(
+            first.table != second.table
+                || first.order != second.order
+                || first.cells != second.cells
+        );
+    }
 
+    #[test]
+    fn permutation_and_padding_stay_outside_logical_access() {
+        let values = vec![0, 1, -1, 3];
+        let row = SafeBoardRow::new_with_rng(values.clone(), &mut StdRng::seed_from_u64(41));
+        let mut order = row.order.clone();
+        order.sort_unstable();
+        assert_eq!(order.len(), values.len());
+        assert!(order.windows(2).all(|pair| pair[0] != pair[1]));
+        assert!(order.iter().all(|&index| index < row.cells.len()));
+        assert!(row.cells.len() >= values.len());
+        assert!(row.cells.len() <= values.len() + 8);
+        assert!(row.cells.iter().all(|&cell| decode_cell(cell) < 20));
+        assert_eq!(row.into_vec(), values);
+
+        let empty = SafeBoardRow::new_with_rng(Vec::new(), &mut StdRng::seed_from_u64(43));
+        assert!(empty.into_vec().is_empty());
+        assert!(empty.order.is_empty());
+        assert!(empty.cells.len() <= 8);
+    }
+
+    #[test]
+    fn clone_and_set_preserve_values_and_refresh_layout() {
+        let original = vec![vec![0, 1, -1], vec![2, 3, 4]];
+        let mut board = SafeBoard::new(original.clone());
+        assert_eq!(board.clone().into_vec_vec(), original);
+
+        let previous = board.value[0].cells.clone();
+        board.set(original.clone());
+        assert_eq!(board.into_vec_vec(), original);
+        assert_ne!(previous, board.value[0].cells);
+
+        let replacement = vec![vec![-3, 8, 16], vec![5, 6, 7]];
+        board.set(replacement.clone());
+        assert_eq!(board.into_vec_vec(), replacement);
+    }
+}

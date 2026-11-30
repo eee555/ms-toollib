@@ -1,5 +1,7 @@
 // 定向测试：局面状态机内置的 EVF 模式（6 / 7 / 8 / 9 / 10 / 11–16）
-use ms_toollib::{GameBoardState, MinesweeperBoard, MouseState};
+use ms_toollib::{
+    is_legacy_outside_press_version, GameBoardState, MinesweeperBoard, MouseState,
+};
 
 /// 4x4，雷在 (0,1)、(2,2)。
 /// 从 (0,3) 开始扫开一片区域后，局面仍有歧义（不可解）。
@@ -479,4 +481,34 @@ fn mode_6_sentinel_press_is_not_a_phantom_click() {
     assert_eq!(b.board[1][1], 2); // 没有发生重排
     assert_eq!(b.game_board[1][1], 10); // 没有被打开
     assert_eq!(b.left, 1); // 局面外的左键也计入次数
+}
+
+#[test]
+fn legacy_outside_press_restores_phantom_click() {
+    // 旧版元扫雷在局面外 4 像素边框内按下鼠标，录像里记为局面外的 `lc`。
+    // 按旧规则解析时，该按下进入 DownUp，随后局面内松开应算一次真实左击。
+    let mut b = board_of(6, guess_board(), guess_game_board());
+    b.legacy_outside_press = true;
+    b.step("lc", (4, 4)).unwrap();
+    assert_eq!(b.mouse_state, MouseState::DownUp);
+    b.step("lr", (1, 1)).unwrap();
+    assert_eq!(b.game_board_state, GameBoardState::Loss);
+    assert_eq!(b.mouse_state, MouseState::UpUp);
+    assert!(b.board_changed);
+    assert_eq!(b.board[1][1], -1);
+    assert_eq!(b.game_board[1][1], 15);
+    assert_eq!(b.left, 1);
+}
+
+#[test]
+fn legacy_outside_press_version_detection() {
+    assert!(is_legacy_outside_press_version("元3.1.9"));
+    assert!(is_legacy_outside_press_version("元3.1.11"));
+    assert!(is_legacy_outside_press_version("元3.2.0"));
+    assert!(is_legacy_outside_press_version("元3.2.1"));
+    assert!(!is_legacy_outside_press_version("元3.2.2"));
+    assert!(!is_legacy_outside_press_version("元3.3.1"));
+    assert!(!is_legacy_outside_press_version("Arbiter 0.52.3"));
+    assert!(is_legacy_outside_press_version("元3.2"));
+    assert!(!is_legacy_outside_press_version(""));
 }

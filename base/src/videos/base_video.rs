@@ -376,6 +376,7 @@ impl BaseVideo<Vec<Vec<i32>>> {
         // 播放推衍用的局面也要带上录像自身的模式和问号设置，否则回放时不会出现问号
         b.mode = self.mode;
         b.use_question = self.use_question;
+        b.legacy_outside_press = is_legacy_outside_press_version(&self.software);
         let mut first_game_board = GameBoard::new(self.mine_num);
         first_game_board.set_game_board(&vec![vec![10; self.width]; self.height]);
         self.game_board_stream
@@ -770,6 +771,8 @@ impl<T> BaseVideo<T> {
         self.minesweeper_board = MinesweeperBoard::<T>::new_from_board(row, column);
         self.minesweeper_board.mode = self.mode;
         self.minesweeper_board.use_question = self.use_question;
+        self.minesweeper_board.legacy_outside_press =
+            is_legacy_outside_press_version(&self.software);
         self.width = column;
         self.height = row;
         self.cell_pixel_size = pix_size;
@@ -944,6 +947,8 @@ impl<T> BaseVideo<T> {
         let y = pos.1 / self.cell_pixel_size as usize;
         self.minesweeper_board.mode = self.mode;
         self.minesweeper_board.use_question = self.use_question;
+        self.minesweeper_board.legacy_outside_press =
+            is_legacy_outside_press_version(&self.software);
         let old_ce =
             self.minesweeper_board.lce + self.minesweeper_board.rce + self.minesweeper_board.dce;
         let a = self.minesweeper_board.step(e, (x, y))?;
@@ -1202,6 +1207,8 @@ impl<T> BaseVideo<T> {
             self.minesweeper_board.reset();
             self.minesweeper_board.mode = self.mode;
             self.minesweeper_board.use_question = self.use_question;
+            self.minesweeper_board.legacy_outside_press =
+                is_legacy_outside_press_version(&self.software);
             self.reset_click_paths();
             for ide in 0..self.video_action_state_recorder.len() {
                 let mut effective_click_pos = None;
@@ -1370,6 +1377,29 @@ impl<T> BaseVideo<T> {
             let v = self.raw_data[i];
             print!("{:b}, ", v);
         }
+    }
+}
+
+/// 判断软件版本是否属于受“局面外 4 像素边框按下被记录”bug 影响的旧版元扫雷。
+///
+/// 元扫雷 3.2.2 之前，`mineLabel` 在局面四周留有 4 像素边框，在边框上按下鼠标会被
+/// 记录为一次局面外的 `lc`；随后在局面内松开时，旧版状态机会把它当成一次真实左击。
+/// 3.2.2 起移除了该边框，新的状态机也不再把局面外 `lc` 当作左击的前置状态。为保持
+/// 向后兼容，解析旧版录像时须按旧规则推衍。
+pub fn is_legacy_outside_press_version(software: &str) -> bool {
+    let Some(version) = software.strip_prefix('元') else {
+        return false;
+    };
+    let mut parts = version.split('.');
+    let major = parts.next().and_then(|s| s.parse::<u32>().ok());
+    let minor = parts.next().and_then(|s| s.parse::<u32>().ok());
+    let patch = parts
+        .next()
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(0);
+    match (major, minor) {
+        (Some(major), Some(minor)) => (major, minor, patch) < (3, 2, 2),
+        _ => false,
     }
 }
 

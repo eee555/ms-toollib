@@ -1,5 +1,5 @@
 use crate::miscellaneous::s_to_ms;
-use crate::videos::{BaseVideo, Event};
+use crate::videos::{is_legacy_outside_press_version, BaseVideo, Event};
 use crate::{GameBoardState, KeyDynamicParams, MouseState};
 use web_time::Instant;
 // BaseVideo指标计算和获取的方法
@@ -243,6 +243,8 @@ impl<T> BaseVideo<T> {
         {
             return Err(());
         };
+        self.minesweeper_board.legacy_outside_press =
+            is_legacy_outside_press_version(&software);
         self.software = software;
         Ok(0)
     }

@@ -13,7 +13,7 @@ pub use evf_video::EvfVideo;
 pub mod mvf_video;
 pub use mvf_video::MvfVideo;
 pub mod base_video;
-pub use base_video::{valid_time_period, BaseVideo};
+pub use base_video::{is_legacy_outside_press_version, valid_time_period, BaseVideo};
 pub mod base_video_metrics;
 pub mod base_video_generate_evf;
 pub mod byte_reader;

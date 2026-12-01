@@ -81,6 +81,11 @@ pub struct MinesweeperBoard<T> {
     /// 是否开启问号标记。开启后右键循环为 10→11→17→10；关闭为 10→11→10。
     /// 问号格不参与双击（既不是雷也不算未打开的阻碍），但会阻挡获胜判定。
     pub use_question: bool,
+    /// 是否按旧版元扫雷（3.2.2 及之前）的规则解释局面外左键按下。旧版界面在局面外
+    /// 4 像素边框内按下鼠标会被录像记录为一次左键按下；随后在局面内松开时，旧版状态机
+    /// 会把它当成一次真实左击。新版已修复这个问题。为了向后兼容旧录像，按软件版本
+    /// 开启此开关后，局面外的 `lc` 仍进入 `DownUp` 状态，而不是只计一次左键操作。
+    pub legacy_outside_press: bool,
 }
 
 impl Default for MinesweeperBoard<Vec<Vec<i32>>> {
@@ -109,6 +114,7 @@ impl Default for MinesweeperBoard<Vec<Vec<i32>>> {
             board_changed: false,
             mode: 0,
             use_question: false,
+            legacy_outside_press: false,
         }
     }
 }
@@ -140,6 +146,7 @@ impl Default for MinesweeperBoard<SafeBoard> {
             board_changed: false,
             mode: 0,
             use_question: false,
+            legacy_outside_press: false,
         }
     }
 }
@@ -206,6 +213,7 @@ impl<T: EmptyBoard> MinesweeperBoard<T> {
             board_changed: false,
             mode: 0,
             use_question: false,
+            legacy_outside_press: false,
         }
     }
 }
@@ -1057,8 +1065,13 @@ impl<T> MinesweeperBoard<T> {
                     // 局面外的左键按下（ui 用哨兵坐标表示“操作不在局面上”，例如按住空格看概率时）。
                     // 不能进入 DownUp 状态：否则局面内松开左键会被当成一次真实点击，
                     // 无猜等模式下该格“可能是雷”时直接重排雷局判负。
-                    self.left += 1;
-                    return Ok(0);
+                    if !self.legacy_outside_press {
+                        self.left += 1;
+                        return Ok(0);
+                    }
+                    // 旧版元扫雷（3.2.2 及之前）在局面外 4 像素边框内按下鼠标，会被录像记录为
+                    // 一次局面外的 `lc`，随后在局面内松开时算一次真实左击。按旧规则解析这类
+                    // 录像时，仍须让局面外按下进入 DownUp 状态，结局才能与当时一致。
                 }
                 match self.mouse_state {
                     MouseState::UpUp => self.mouse_state = MouseState::DownUp,

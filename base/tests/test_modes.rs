@@ -508,7 +508,8 @@ fn legacy_outside_press_version_detection() {
     assert!(is_legacy_outside_press_version("元3.2.1"));
     assert!(!is_legacy_outside_press_version("元3.2.2"));
     assert!(!is_legacy_outside_press_version("元3.3.1"));
+    assert!(!is_legacy_outside_press_version("元3.1.10"));
+    assert!(!is_legacy_outside_press_version("元3.2"));
     assert!(!is_legacy_outside_press_version("Arbiter 0.52.3"));
-    assert!(is_legacy_outside_press_version("元3.2"));
     assert!(!is_legacy_outside_press_version(""));
 }

@@ -1385,22 +1385,12 @@ impl<T> BaseVideo<T> {
 /// 元扫雷 3.2.2 之前，`mineLabel` 在局面四周留有 4 像素边框，在边框上按下鼠标会被
 /// 记录为一次局面外的 `lc`；随后在局面内松开时，旧版状态机会把它当成一次真实左击。
 /// 3.2.2 起移除了该边框，新的状态机也不再把局面外 `lc` 当作左击的前置状态。为保持
-/// 向后兼容，解析旧版录像时须按旧规则推衍。
+/// 向后兼容，解析受影响的旧版录像时须按旧规则推衍。
 pub fn is_legacy_outside_press_version(software: &str) -> bool {
-    let Some(version) = software.strip_prefix('元') else {
-        return false;
-    };
-    let mut parts = version.split('.');
-    let major = parts.next().and_then(|s| s.parse::<u32>().ok());
-    let minor = parts.next().and_then(|s| s.parse::<u32>().ok());
-    let patch = parts
-        .next()
-        .and_then(|s| s.parse::<u32>().ok())
-        .unwrap_or(0);
-    match (major, minor) {
-        (Some(major), Some(minor)) => (major, minor, patch) < (3, 2, 2),
-        _ => false,
-    }
+    matches!(
+        software,
+        "元3.1.9" | "元3.1.11" | "元3.2.0" | "元3.2.1"
+    )
 }
 
 /// 软件的合法时间范围。单位为秒。不同软件版本的合法时间段可能不同，暂无资料时先统一占位，待手动调整。

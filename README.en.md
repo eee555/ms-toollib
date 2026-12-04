@@ -168,12 +168,17 @@ Python >= 3.8, <= 3.13:
 | Feature | Description |
 |---------|-------------|
 | **laymine** | No-guess mine placement (filter + adjust) |
-| **Metrics** | 3BV, ZiNi, ISL, OP |
+| **Metrics** | 3BV, ZiNi, ISL, OP, optimal clicks |
 | **Probability** | Per-cell mine probability on any game state |
 | **State machine** | Step-by-step board simulation |
 | **Video parsing** | AVF, EVF, MVF, RMV replay format support |
 | **OCR** | Image → board state (`rs` or `py` feature) |
 | **Analysis** | Efficiency, pluck, jump detection |
+
+`optimal clicks` is defined by doms (Deterministically Optimal Minesweeper Solver): the length of
+the shortest click sequence that clears a board when all mine positions are known. The API is
+`cal_optimal_clicks`, corresponding to the `optimal_clicks` field of
+[qqwref/doms](https://github.com/qqwref/doms).
 
 ### Pluck-related metrics
 

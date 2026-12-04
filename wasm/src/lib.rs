@@ -57,6 +57,16 @@ pub fn cal_bbbv(js_board: JsValue) -> usize {
     ms::cal_bbbv(&board)
 }
 
+/// 计算已知全部雷位置时，清空局面所需的 optimal clicks。
+///
+/// 定义来自 doms（Deterministically Optimal Minesweeper Solver），对应上游
+/// [qqwref/doms](https://github.com/qqwref/doms) 的 `optimal_clicks` 字段。
+#[wasm_bindgen]
+pub fn cal_optimal_clicks(js_board: JsValue) -> usize {
+    let board = js_value_to_vec_vec(js_board);
+    ms::cal_optimal_clicks(&board)
+}
+
 #[wasm_bindgen]
 pub fn cal_op(js_board: JsValue) -> usize {
     let board = js_value_to_vec_vec(js_board);

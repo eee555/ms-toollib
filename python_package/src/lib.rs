@@ -125,6 +125,33 @@ fn py_cal_bbbv(board: Vec<Vec<i32>>) -> PyResult<usize> {
     Ok(cal_bbbv(&board))
 }
 
+/// 计算已知全部雷位置时，清空局面所需的 optimal clicks。
+///
+/// 定义来自 doms（Deterministically Optimal Minesweeper Solver），对应上游
+/// [qqwref/doms](https://github.com/qqwref/doms) 的 `optimal_clicks` 字段：
+/// 在全部雷位置已知时，清空局面的最短点击序列长度。
+///
+/// 设 `S` 为双击打开的带数字格子集合，则点击数为
+/// `|S| + 与 S 相邻的雷数 + S 的连通块数 + 未被 S 覆盖的 3BV 单元数`。
+/// 传播连接既包括直接相邻，也包括同一个空（0）区域边界。
+///
+/// 注意：使用精确的前沿动态规划实现（与 doms 优化版一致），高级局面通常为毫秒级；
+/// 极端局面仍可能达到秒级。
+///
+/// # 参数
+/// - `board`: 真实局面。`-1`（或任意负数）代表雷，`0`~`8` 代表数字；数字会依据雷的位置重新计算。
+///
+/// # 返回值
+/// optimal clicks。空局面（没有安全格）返回 0。
+#[pyfunction]
+#[pyo3(
+    name = "cal_optimal_clicks",
+    signature = (board)
+)]
+fn py_cal_optimal_clicks(board: Vec<Vec<i32>>) -> PyResult<usize> {
+    Ok(cal_optimal_clicks(&board))
+}
+
 #[pyfunction]
 #[pyo3(
     name = "cal_zini",
@@ -542,6 +569,7 @@ fn ms_toollib(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(py_refresh_matrixses, m)?)?;
     m.add_function(wrap_pyfunction!(py_cal_op, m)?)?;
     m.add_function(wrap_pyfunction!(py_cal_bbbv, m)?)?;
+    m.add_function(wrap_pyfunction!(py_cal_optimal_clicks, m)?)?;
     m.add_function(wrap_pyfunction!(py_cal_zini, m)?)?;
     m.add_function(wrap_pyfunction!(py_cal_hzini, m)?)?;
     m.add_function(wrap_pyfunction!(py_cal_rzini, m)?)?;

@@ -35,3 +35,6 @@ test_files/temp.avf
 /.vendor
 /.vendor_tools
 /.cargo-home
+
+# Benchmark outputs
+/bench_results/

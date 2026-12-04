@@ -112,6 +112,9 @@ pub use videos::{
 mod zini;
 pub use zini::{cal_zini, cal_hzini, cal_rzini};
 
+mod optimal_clicks;
+pub use optimal_clicks::cal_optimal_clicks;
+
 mod big_number;
 
 mod tile;

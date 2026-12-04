@@ -149,12 +149,16 @@ julia demos/julia/callms_toollib.jl
 | 功能 | 说明 |
 |------|------|
 | **埋雷** | 无猜埋雷（筛选法 + 调整法） |
-| **指标计算** | 3BV / ZiNi / ISL / OP |
+| **指标计算** | 3BV / ZiNi / ISL / OP / optimal clicks |
 | **概率计算** | 基于当前局面的逐格雷概率 |
 | **状态机** | 逐步骤推衍局面变化 |
 | **录像解析** | 支持 AVF / EVF / MVF / RMV 格式 |
 | **局面识别** | 图片输入 → 识别局面（需 `rs` 或 `py` feature） |
 | **录像分析** | 效率指标、pluck 检测、跳判检测 |
+
+optimal clicks 定义来自 doms（Deterministically Optimal Minesweeper Solver），指在全部雷位置
+已知时清空局面的最短点击序列长度。本库接口为 `cal_optimal_clicks`，对应上游
+[qqwref/doms](https://github.com/qqwref/doms) 的 `optimal_clicks` 字段。
 
 ### pluck 相关指标
 

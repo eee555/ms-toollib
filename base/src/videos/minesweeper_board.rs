@@ -57,8 +57,11 @@ pub struct MinesweeperBoard<T> {
     pub rce: usize,
     /// 双键ce数，ce = lce + rce + dce
     pub dce: usize,
-    /// 标雷数
+    /// 标雷数（当前局面上旗子的数量）
     pub flag: usize,
+    /// 是否盲扫（状态机判定）。初始为 true；只要视觉上出现过一次旗子就置为 false，
+    /// 之后清除或重标都不回滚。
+    pub nf: bool,
     /// 通过有效左击（lce）解决的3BV数。
     pub bbbv_solved_left: usize,
     /// 通过双击等其他方式解决的3BV数，包括递归中的静默双击。
@@ -101,6 +104,7 @@ impl Default for MinesweeperBoard<Vec<Vec<i32>>> {
             rce: 0,
             dce: 0,
             flag: 0,
+            nf: true,
             bbbv_solved_left: 0,
             bbbv_solved_chord: 0,
             row: 0,
@@ -133,6 +137,7 @@ impl Default for MinesweeperBoard<SafeBoard> {
             rce: 0,
             dce: 0,
             flag: 0,
+            nf: true,
             bbbv_solved_left: 0,
             bbbv_solved_chord: 0,
             row: 0,
@@ -200,6 +205,7 @@ impl<T: EmptyBoard> MinesweeperBoard<T> {
             rce: 0,
             dce: 0,
             flag: 0,
+            nf: true,
             bbbv_solved_left: 0,
             bbbv_solved_chord: 0,
             row,
@@ -235,6 +241,7 @@ impl<T> MinesweeperBoard<T> {
         self.rce = 0;
         self.dce = 0;
         self.flag = 0;
+        self.nf = true;
         self.left = 0;
         self.bbbv_solved_left = 0;
         self.bbbv_solved_chord = 0;
@@ -423,6 +430,7 @@ impl<T> MinesweeperBoard<T> {
                     10 => {
                         self.game_board[x][y] = 11;
                         self.flag += 1;
+                        self.nf = false;
                         flag_added = true;
                     }
                     11 => {
@@ -440,6 +448,7 @@ impl<T> MinesweeperBoard<T> {
                     10 => {
                         self.game_board[x][y] = 11;
                         self.flag += 1;
+                        self.nf = false;
                         if !self.flaged_list.contains(&(x, y)) {
                             self.rce += 1;
                         }
@@ -673,6 +682,7 @@ impl<T> MinesweeperBoard<T> {
                 if self.game_board[x][y] == 10 {
                     self.game_board[x][y] = 11;
                     self.flag += 1;
+                    self.nf = false;
                     if self.board[x][y] == -1 && !self.flaged_list.contains(&(x, y)) {
                         self.flaged_list.push((x, y));
                     }

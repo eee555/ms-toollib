@@ -7,6 +7,26 @@ use crate::videos::types::{ErrReadVideoReason, Event, MouseEvent, VideoActionSta
 use crate::videos::NewSomeVideo;
 use crate::videos::NewSomeVideo2;
 
+/// 判断元扫雷该版本的 EVF 头部 NF 位是否不可信。
+///
+/// 这批版本把 NF 位写成 `rce == 0`，无法区分“真盲扫”和“只标过错误旗子”，
+/// 因此解析阶段不能据此判定。仅按 `software` 精确匹配元扫雷版本；其它软件
+/// （包括第三方原生录制的 EVF v3/v4）的 NF 位仍按头部读取。
+fn is_nf_bit_untrusted(software: &str) -> bool {
+    matches!(
+        software,
+        "元3.1.9"
+            | "元3.1.11"
+            | "元3.2.0"
+            | "元3.2.1"
+            | "元3.2.2"
+            | "元3.3.1"
+            | "元3.3.2"
+            | "元3.3.3"
+            | "元3.3.4"
+    )
+}
+
 /// evf录像解析器。  
 /// - 功能：解析evf格式的录像(唯一的计算机易读、开源的录像格式)，有详细分析录像的方法。  
 /// - 以下是在python中调用的示例。  
@@ -104,7 +124,12 @@ impl EvfVideo {
         self.data.is_completed = the_byte & 0b1000_0000 != 0;
         self.data.is_official = the_byte & 0b0100_0000 != 0;
         self.data.is_fair = the_byte & 0b0010_0000 != 0;
-        self.data.nf = the_byte & 0b0001_0000 != 0;
+        if self.version == 0 {
+            // v0.0 头部没有 NF 位，无法判定
+            self.data.nf = None;
+        } else {
+            self.data.nf = Some(the_byte & 0b0001_0000 != 0);
+        }
         self.data.height = self.data.get_u8()? as usize;
         self.data.width = self.data.get_u8()? as usize;
         self.data.mine_num = self.data.get_u16()? as usize;
@@ -225,7 +250,7 @@ impl EvfVideo {
         self.data.is_completed = the_byte & 0b1000_0000 != 0;
         self.data.is_official = the_byte & 0b0100_0000 != 0;
         self.data.is_fair = the_byte & 0b0010_0000 != 0;
-        self.data.nf = the_byte & 0b0001_0000 != 0;
+        self.data.nf = Some(the_byte & 0b0001_0000 != 0);
         self.data.height = self.data.get_u8()? as usize;
         self.data.width = self.data.get_u8()? as usize;
         self.data.mine_num = self.data.get_u16()? as usize;
@@ -348,7 +373,7 @@ impl EvfVideo {
         self.data.is_completed = the_byte & 0b1000_0000 != 0;
         self.data.is_official = the_byte & 0b0100_0000 != 0;
         self.data.is_fair = the_byte & 0b0010_0000 != 0;
-        self.data.nf = the_byte & 0b0001_0000 != 0;
+        let nf_bit = the_byte & 0b0001_0000 != 0;
         let the_byte = self.data.get_u8()?;
         self.data.use_question = the_byte & 0b1000_0000 != 0;
         self.data.use_cursor_pos_lim = the_byte & 0b0100_0000 != 0;
@@ -374,6 +399,11 @@ impl EvfVideo {
 
         self.data.software = self.data.get_utf8_c_string('\0')?;
         self.data.translated = !self.data.software.starts_with("元");
+        self.data.nf = if is_nf_bit_untrusted(&self.data.software) {
+            None
+        } else {
+            Some(nf_bit)
+        };
         self.data.player_identifier = self.data.get_unknown_encoding_c_string('\0')?;
         self.data.race_identifier = self.data.get_unknown_encoding_c_string('\0')?;
         self.data.unique_identifier = self.data.get_unknown_encoding_c_string('\0')?;
@@ -478,7 +508,7 @@ impl EvfVideo {
         self.data.is_completed = the_byte & 0b1000_0000 != 0;
         self.data.is_official = the_byte & 0b0100_0000 != 0;
         self.data.is_fair = the_byte & 0b0010_0000 != 0;
-        self.data.nf = the_byte & 0b0001_0000 != 0;
+        let nf_bit = the_byte & 0b0001_0000 != 0;
         self.data.translated = the_byte & 0b0000_1000 != 0;
         let the_byte = self.data.get_u8()?;
         self.data.use_question = the_byte & 0b1000_0000 != 0;
@@ -506,6 +536,11 @@ impl EvfVideo {
         self.data.start_time = self.data.get_u64()?;
         self.data.end_time = self.data.get_u64()?;
         self.data.software = self.data.get_utf8_c_string('\0')?;
+        self.data.nf = if is_nf_bit_untrusted(&self.data.software) {
+            None
+        } else {
+            Some(nf_bit)
+        };
         if self.data.translated {
             self.data.translate_software = self.data.get_utf8_c_string('\0')?;
             self.data.original_encoding = self.data.get_utf8_c_string('\0')?;

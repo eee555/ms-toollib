@@ -242,11 +242,7 @@ impl RmvVideo {
         let mut utf8 = true; // v2 default
         // skip questionmarks property
         self.data.offset += 1;
-        self.data.nf = if self.data.get_u8()? == 1 {
-            true
-        } else {
-            false
-        };
+        self.data.nf = Some(self.data.get_u8()? == 1);
         self.data.mode = self.data.get_u8()? as u16;
         self.data.level = self.data.get_u8()? + 3;
         let mut properties_read = 4;

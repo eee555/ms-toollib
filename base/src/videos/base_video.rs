@@ -148,8 +148,9 @@ pub struct BaseVideo<T> {
     pub use_cursor_pos_lim: bool,
     /// 是否使用了触雷重开，true为使用（只要开启，无论完成度条件是什么）。
     pub use_auto_replay: bool,
-    /// 是不是盲扫，初始是false，不是盲扫的话，分析完还是false
-    pub nf: bool,
+    /// 是否盲扫。None 表示未知：录像未记录该信息，或记录位不可信。解析阶段能可靠读出时
+    /// 给 Some；analyse 后统一用状态机的 nf 回填。
+    pub nf: Option<bool>,
     /// false是此录像非转码录像；true为此录像为转码录像
     pub translated: bool,
     /// 游戏模式。0->标准、1->upk；2->cheat；3->Density（来自Viennasweeper、clone软件）、4->win7、5->经典无猜、6->强无猜、7->弱无猜、8->准无猜、9->强可猜、10->弱可猜
@@ -260,7 +261,7 @@ impl Default for BaseVideo<Vec<Vec<i32>>> {
             use_question: false,
             use_cursor_pos_lim: false,
             use_auto_replay: false,
-            nf: false,
+            nf: None,
             translated: true,
             mode: 0,
             level: 0,
@@ -319,7 +320,8 @@ impl Default for BaseVideo<SafeBoard> {
             use_question: false,
             use_cursor_pos_lim: false,
             use_auto_replay: false,
-            nf: false,
+            // 游戏进行中创建的对象：还没标过旗，按“盲扫”开始
+            nf: Some(true),
             translated: false,
             mode: 0,
             level: 0,
@@ -499,7 +501,7 @@ impl BaseVideo<Vec<Vec<i32>>> {
         self.is_official = self.is_completed;
         self.is_fair = self.is_completed;
 
-        self.nf = b.rce == 0;
+        self.nf = Some(b.nf);
         self.game_dynamic_params.left = b.left;
         self.game_dynamic_params.left_s = b.left as f64 / rtime;
         self.game_dynamic_params.right = b.right;
@@ -952,6 +954,9 @@ impl<T> BaseVideo<T> {
         let old_ce =
             self.minesweeper_board.lce + self.minesweeper_board.rce + self.minesweeper_board.dce;
         let a = self.minesweeper_board.step(e, (x, y))?;
+        // 游戏进行中实时同步盲扫状态：出现过旗子即转 false，之后不回滚。
+        // 文件回放不走 step()，其 nf 仍由 analyse 回填。
+        self.nf = Some(self.minesweeper_board.nf);
         // 在结束结算可能重算状态机之前，记录这一步是否增加了ce。
         let mut effective_click = self.minesweeper_board.lce
             + self.minesweeper_board.rce

@@ -599,7 +599,7 @@ pub extern "C" fn base_video_get_mode(ptr: *mut c_void) -> u16 { bv!(ptr).mode }
 #[no_mangle]
 pub extern "C" fn base_video_get_level(ptr: *mut c_void) -> u8 { bv!(ptr).level }
 #[no_mangle]
-pub extern "C" fn base_video_get_nf(ptr: *mut c_void) -> u8 { bv!(ptr).nf as u8 }
+pub extern "C" fn base_video_get_nf(ptr: *mut c_void) -> u8 { bv!(ptr).nf.unwrap_or(false) as u8 }
 #[no_mangle]
 pub extern "C" fn base_video_get_is_completed(ptr: *mut c_void) -> u8 { bv!(ptr).is_completed as u8 }
 

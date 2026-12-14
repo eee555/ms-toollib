@@ -6,9 +6,9 @@ use crate::utils::cal_bbbv;
 use crate::utils::{cal_isl, cal_op};
 use crate::videos::analyse_methods::{
     analyse_high_risk_guess, analyse_jump_judge, analyse_mouse_trace, analyse_needless_guess,
-    analyse_pluck, analyse_super_fl_local, analyse_vision_transfer,
+    analyse_optimal_clicks, analyse_pluck, analyse_super_fl_local, analyse_vision_transfer,
 };
-use crate::{cal_hzini, cal_zini};
+use crate::{cal_hzini, cal_optimal_clicks, cal_zini};
 use core::panic;
 use std::cell::RefCell;
 #[cfg(any(feature = "py", feature = "rs"))]
@@ -221,6 +221,9 @@ pub struct BaseVideo<T> {
     pub video_dynamic_params: VideoDynamicParams,
     /// 最终的录像需要分析才能计算的指标，计算代价最大
     pub video_analyse_params: VideoAnalyseParams,
+    /// 结算指标：已知全部雷位时，清空局面所需的最短点击序列长度。
+    /// 计算代价大，只在结算后按需计算一次并缓存；未结算或重置后为 None。
+    optimal_clicks: Option<usize>,
     live_pluck: Option<super::pluck::live::Worker>,
     live_pluck_enabled: bool,
     // /// 最终的路径长度
@@ -290,6 +293,7 @@ impl Default for BaseVideo<Vec<Vec<i32>>> {
             game_dynamic_params: GameDynamicParams::default(),
             video_dynamic_params: VideoDynamicParams::default(),
             video_analyse_params: VideoAnalyseParams::default(),
+            optimal_clicks: None,
             live_pluck: None,
             live_pluck_enabled: false,
             checksum: vec![],
@@ -350,6 +354,7 @@ impl Default for BaseVideo<SafeBoard> {
             game_dynamic_params: GameDynamicParams::default(),
             video_dynamic_params: VideoDynamicParams::default(),
             video_analyse_params: VideoAnalyseParams::default(),
+            optimal_clicks: None,
             live_pluck: None,
             live_pluck_enabled: false,
             checksum: vec![],
@@ -373,6 +378,7 @@ impl BaseVideo<Vec<Vec<i32>>> {
         assert!(self.can_analyse, "调用parse或扫完前，不能调用analyse方法");
         self.reset_click_paths();
         self.video_analyse_params = VideoAnalyseParams::default();
+        self.optimal_clicks = None;
         // self.minesweeper_board
         let mut b = MinesweeperBoard::<Vec<Vec<i32>>>::new(self.board.clone());
         // 播放推衍用的局面也要带上录像自身的模式和问号设置，否则回放时不会出现问号
@@ -539,7 +545,7 @@ impl BaseVideo<Vec<Vec<i32>>> {
     }
 
     /// 传入要检查的事件，会把结果记在comments字段里。
-    /// 可以传入high_risk_guess、jump_judge、needless_guess、mouse_trace、vision_transfer、survive_poss等。顺序不讲究。
+    /// 可以传入high_risk_guess、jump_judge、needless_guess、mouse_trace、vision_transfer、survive_poss、pluck、optimal_clicks等。顺序不讲究。
     /// #### 检查录像中所有的教科书式的fl局部（python）
     /// ```python
     /// import ms_toollib as ms
@@ -589,6 +595,7 @@ impl BaseVideo<Vec<Vec<i32>>> {
                 &"mouse_trace" => analyse_mouse_trace(self),
                 &"vision_transfer" => analyse_vision_transfer(self),
                 &"pluck" => analyse_pluck(self),
+                &"optimal_clicks" => analyse_optimal_clicks(self),
                 &"super_fl_local" => analyse_super_fl_local(self),
                 _ => panic!("not supported analysis feature!"),
             };
@@ -786,6 +793,7 @@ impl<T> BaseVideo<T> {
         self.game_dynamic_params = GameDynamicParams::default();
         self.video_dynamic_params = VideoDynamicParams::default();
         self.video_analyse_params = VideoAnalyseParams::default();
+        self.optimal_clicks = None;
         if self.game_board_state != GameBoardState::Display {
             self.game_board_state = GameBoardState::Ready;
         }
@@ -867,6 +875,25 @@ impl<T> BaseVideo<T> {
 
     pub fn get_pluck(&mut self) -> Result<f64, ()> {
         Ok(self.get_pluck_metrics()?.pluck)
+    }
+
+    /// 结算指标：已知全部雷位时，清空局面所需的最短点击序列长度（optimal clicks）。
+    /// 计算代价大，只在结算后按需计算一次并缓存；未结算时返回 Err。
+    pub fn get_optimal_clicks(&mut self) -> Result<usize, ()>
+    where
+        T: std::ops::Index<usize> + BoardSize,
+        T::Output: std::ops::Index<usize, Output = i32>,
+    {
+        if self.optimal_clicks.is_none() {
+            if !matches!(
+                self.game_board_state,
+                GameBoardState::Display | GameBoardState::Win | GameBoardState::Loss
+            ) {
+                return Err(());
+            }
+            self.optimal_clicks = Some(cal_optimal_clicks(&self.board));
+        }
+        Ok(self.optimal_clicks.unwrap())
     }
 
     /// Enable asynchronous calculation, including prior actions in this game.

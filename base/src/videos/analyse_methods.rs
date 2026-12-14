@@ -283,6 +283,12 @@ pub fn analyse_pluck(video: &mut BaseVideo<Vec<Vec<i32>>>) {
     super::pluck::analyse(video, f64::MAX);
 }
 
+/// 计算 optimal clicks（已知全部雷位时清空局面的最短点击序列长度）。
+/// 计算代价大，交给 BaseVideo 的缓存守卫，重复调用不会重复计算。
+pub fn analyse_optimal_clicks(video: &mut BaseVideo<Vec<Vec<i32>>>) {
+    let _ = video.get_optimal_clicks();
+}
+
 #[derive(Debug, PartialEq)]
 pub enum SuperFLState {
     NotStart,   // 还没开始

@@ -325,6 +325,14 @@ macro_rules! generate_video {
                 Ok(self.core.data.get_pluck().unwrap())
             }
             #[getter]
+            fn get_optimal_clicks(&mut self) -> PyResult<usize> {
+                self.core.data.get_optimal_clicks().map_err(|_| {
+                    pyo3::exceptions::PyRuntimeError::new_err(
+                        "optimal clicks is unavailable before the game ends",
+                    )
+                })
+            }
+            #[getter]
             fn get_luck(&mut self) -> PyResult<f64> {
                 Ok(self.core.data.get_luck().unwrap())
             }

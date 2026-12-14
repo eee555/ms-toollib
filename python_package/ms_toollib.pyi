@@ -290,6 +290,9 @@ class AvfVideo:
     def pluck(self) -> float: ...
 
     @property
+    def optimal_clicks(self) -> int: ...
+
+    @property
     def luck(self) -> float: ...
 
     @property
@@ -567,6 +570,9 @@ class BaseVideo:
 
     @property
     def pluck(self) -> float: ...
+
+    @property
+    def optimal_clicks(self) -> int: ...
 
     @property
     def luck(self) -> float: ...
@@ -928,6 +934,9 @@ class EvfVideo:
 
     @property
     def pluck(self) -> float: ...
+
+    @property
+    def optimal_clicks(self) -> int: ...
 
     @property
     def luck(self) -> float: ...
@@ -1417,6 +1426,9 @@ class MvfVideo:
     def pluck(self) -> float: ...
 
     @property
+    def optimal_clicks(self) -> int: ...
+
+    @property
     def luck(self) -> float: ...
 
     @property
@@ -1690,6 +1702,9 @@ class RmvVideo:
 
     @property
     def pluck(self) -> float: ...
+
+    @property
+    def optimal_clicks(self) -> int: ...
 
     @property
     def luck(self) -> float: ...

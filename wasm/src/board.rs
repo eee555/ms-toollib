@@ -634,6 +634,10 @@ macro_rules! generate_video {
                 pub fn get_pluck(&mut self) -> f64 {
                     self.core.data.get_pluck().unwrap()
                 }
+                #[wasm_bindgen(getter = optimal_clicks)]
+                pub fn get_optimal_clicks(&mut self) -> usize {
+                    self.core.data.get_optimal_clicks().unwrap()
+                }
                 #[wasm_bindgen(getter = luck)]
                 pub fn get_luck(&mut self) -> f64 {
                     self.core.data.get_luck().unwrap()

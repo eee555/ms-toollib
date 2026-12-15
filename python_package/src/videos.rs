@@ -245,6 +245,10 @@ macro_rules! generate_video {
                 Ok(self.core.data.get_flag())
             }
             #[getter]
+            fn get_nf(&self) -> Option<bool> {
+                self.core.data.nf
+            }
+            #[getter]
             fn get_bbbv_solved(&self) -> PyResult<usize> {
                 Ok(self.core.data.get_bbbv_solved().unwrap())
             }

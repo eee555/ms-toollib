@@ -230,6 +230,9 @@ class AvfVideo:
     def flag(self) -> int: ...
 
     @property
+    def nf(self) -> Optional[bool]: ...
+
+    @property
     def bbbv_solved(self) -> int: ...
 
     @property
@@ -510,6 +513,9 @@ class BaseVideo:
 
     @property
     def flag(self) -> int: ...
+
+    @property
+    def nf(self) -> Optional[bool]: ...
 
     @property
     def bbbv_solved(self) -> int: ...
@@ -874,6 +880,9 @@ class EvfVideo:
 
     @property
     def flag(self) -> int: ...
+
+    @property
+    def nf(self) -> Optional[bool]: ...
 
     @property
     def bbbv_solved(self) -> int: ...
@@ -1366,6 +1375,9 @@ class MvfVideo:
     def flag(self) -> int: ...
 
     @property
+    def nf(self) -> Optional[bool]: ...
+
+    @property
     def bbbv_solved(self) -> int: ...
 
     @property
@@ -1642,6 +1654,9 @@ class RmvVideo:
 
     @property
     def flag(self) -> int: ...
+
+    @property
+    def nf(self) -> Optional[bool]: ...
 
     @property
     def bbbv_solved(self) -> int: ...

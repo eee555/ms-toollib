@@ -834,6 +834,11 @@ macro_rules! generate_video {
                 pub fn get_flag(&self) -> usize {
                     self.core.data.get_flag()
                 }
+                /// 是否盲扫（没有标过雷）。`undefined` 表示未知，与 Python 端的 `nf` 一致。
+                #[wasm_bindgen(getter = nf)]
+                pub fn get_nf(&self) -> Option<bool> {
+                    self.core.data.nf
+                }
                 #[wasm_bindgen(getter = bbbv_solved)]
                 pub fn get_bbbv_solved(&self) -> usize {
                     self.core.data.get_bbbv_solved().unwrap()
@@ -1013,7 +1018,11 @@ impl BaseVideo {
     #[wasm_bindgen(constructor)]
     pub fn new(board: JsValue, cell_pixel_size: u8) -> BaseVideo {
         let board_vec = js_value_to_vec_vec(board);
-        BaseVideo { core: ms::BaseVideo::<Vec<Vec<i32>>>::new(board_vec, cell_pixel_size) }
+        let mut core = ms::BaseVideo::<Vec<Vec<i32>>>::new(board_vec, cell_pixel_size);
+        // 与 Python 端一致：开局还没标过旗，按盲扫开始。
+        // 底层 BaseVideo<Vec<Vec<i32>>> 默认 nf 为 None，这里取状态机的初值。
+        core.nf = Some(core.minesweeper_board.nf);
+        BaseVideo { core }
     }
     pub fn step(&mut self, e: &str, x: usize, y: usize) {
         self.core.step(e, (x, y)).unwrap();
@@ -1217,6 +1226,11 @@ impl BaseVideo {
     #[wasm_bindgen(getter = flag)]
     pub fn get_flag(&self) -> usize {
         self.core.get_flag()
+    }
+    /// 是否盲扫（没有标过雷）。`undefined` 表示未知，与 Python 端的 `nf` 一致。
+    #[wasm_bindgen(getter = nf)]
+    pub fn get_nf(&self) -> Option<bool> {
+        self.core.nf
     }
     #[wasm_bindgen(getter = bbbv_solved)]
     pub fn get_bbbv_solved(&self) -> usize {

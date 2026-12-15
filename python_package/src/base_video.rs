@@ -710,6 +710,10 @@ impl PyBaseVideo {
         Ok(self.core.get_flag())
     }
     #[getter]
+    fn get_nf(&self) -> Option<bool> {
+        self.core.nf
+    }
+    #[getter]
     fn get_bbbv_solved(&self) -> PyResult<usize> {
         Ok(self.core.get_bbbv_solved().unwrap())
     }

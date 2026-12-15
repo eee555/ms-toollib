@@ -81,7 +81,11 @@ console.log("3BV:", video.bbbv);
 console.log("ZiNi:", video.zini);
 console.log("Time (ms):", video.rtime_ms);
 console.log("3BV/s:", video.bbbv_s);
+console.log("No-flag:", video.nf);   // 只读：true / false，undefined 表示未知
 ```
+
+`nf`（是否盲扫）是只读属性，语义与 Python 端一致：`true` 表示全程没标过雷，`false`
+表示出现过旗子，`undefined` 表示未知（例如录像尚未 `analyse()`）。
 
 ---
 

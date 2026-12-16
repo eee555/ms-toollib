@@ -1,0 +1,19 @@
+[package]
+name = "evf4_viewer"
+version = "0.1.0"
+edition = "2021"
+description = "EVF v4 录像查看器：打印 EVF 4 头部、事件流首尾样例、解析与分析的统计校验结果"
+license = "MIT"
+publish = false
+
+[dependencies]
+# 复用仓库原有的 EVF v4 解析实现（base/src/videos/evf_video.rs）。
+# 只开启最轻量的 js 特性（提供 web-time，库内部无条件依赖），
+# 不开启 rs/py 特性，从而不引入 tract-onnx 等重依赖，也不改动 base 的构建配置。
+ms_toollib = { path = "../../base", default-features = false, features = ["js"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"  # 保留 unwind，便于捕获库内部的 panic 并给出中文提示

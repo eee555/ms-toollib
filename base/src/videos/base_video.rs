@@ -183,6 +183,7 @@ pub struct BaseVideo<T> {
     pub current_event_id: usize,
     /// 仅转码录像使用，标识的可能的编码方式。
     /// 可能的值，'utf-8', 'utf-16', 'utf-16-be', 'utf-16-le', 'gbk', 'gb2312', 'big5', 'shift-jis', 'cp932', 'latin-1', 'ascii', 'iso-8859-1'等
+    /// evf4使用。evf5认为应该废弃，理由是转码者应该自行判断编码方式，并以utf-8方式记录在新录像中。
     pub original_encoding: String,
     /// 录像用户标识
     pub player_identifier: String,

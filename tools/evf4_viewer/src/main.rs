@@ -1,32 +1,43 @@
-//! EVF v4 查看器。
+//! 扫雷录像查看器：EVF 4（.evf）、RMV（.rmv）、AVF（.avf）、MVF（.mvf）。
 //!
 //! 用法：
-//! - `evf4_viewer.exe <file.evf>`：直接带路径运行；
-//! - 把 `.evf` 文件拖到 `evf4_viewer.exe` 图标上（Windows 会把路径作为 argv[1] 传入）。
+//! - `evf4_viewer.exe <录像文件>`：直接带路径运行；
+//! - 把录像文件拖到 `evf4_viewer.exe` 图标上（Windows 会把路径作为 argv[1] 传入）。
 //!
-//! 输出内容：
-//! 1. EVF 4 头部的全部字段（含标志位逐位展开、取值与字段来源）；
-//! 2. 事件流的首尾若干条（中间省略），每条打印类型、时间、像素坐标、格子坐标等原始数据；
-//! 3. 复用仓库 `base/src/videos/evf_video.rs` 的 parse 与 analyse 得到的统计、校验结果。
+//! 格式识别：先看文件头特征，认不出来才按扩展名兜底。解析一律复用仓库
+//! `base/src/videos/` 里现成的 RmvVideo / AvfVideo / MvfVideo / EvfVideo，本工具不重写解析。
+//!
+//! 输出内容（各格式只打印自己实际记录的字段）：
+//! 1. 文件信息与识别依据；
+//! 2. 头部能拿到的全部字段（EVF 4 额外逐位展开标志字节，并标注字段来源）；
+//! 3. 事件流的首尾若干条（中间省略），每条打印类型、时间、像素坐标、格子坐标等原始数据；
+//! 4. 库的 parse 与 analyse 得到的统计、校验结果。
+//!
+//! 输出结束后按 `d` 或 `D`：把之前的输出顶出屏幕，从开头重新完整打印一遍（全部字段 +
+//! 完整事件流，不截断），打印完继续等待按键；按其它任意键退出。
+
+mod formats;
 
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::panic;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Mutex;
 
 use ms_toollib::videos::NewSomeVideo2;
-use ms_toollib::{Event, EvfVideo, VideoActionStateRecorder};
+use ms_toollib::{AvfVideo, BaseVideo, Event, EvfVideo, MvfVideo, RmvVideo, VideoActionStateRecorder};
+
+use formats::VideoFormat;
 
 /// 事件流开头打印的条数。
 const HEAD_EVENTS: usize = 10;
 /// 事件流结尾打印的条数。
 const TAIL_EVENTS: usize = 10;
-/// 本工具只解析 EVF v4。
+/// 本工具解析的 EVF 版本。
 const EVF_VERSION: u8 = 4;
 
-type ViewerError = (String, u8);
+pub(crate) type ViewerError = (String, u8);
 
 // ---------------------------------------------------------------------------
 // panic 兜底：库内部有 panic!() 分支（例如损坏文件的事件类型字节非法），
@@ -58,7 +69,7 @@ fn install_panic_hook() {
     }));
 }
 
-fn guarded<R, F: FnOnce() -> R>(f: F) -> Result<R, String> {
+pub(crate) fn guarded<R, F: FnOnce() -> R>(f: F) -> Result<R, String> {
     match panic::catch_unwind(panic::AssertUnwindSafe(f)) {
         Ok(value) => Ok(value),
         Err(_) => Err(LAST_PANIC
@@ -135,6 +146,103 @@ fn pause_before_exit() {
 }
 
 // ---------------------------------------------------------------------------
+// 交互：按 d 重新完整输出一遍，其它键退出
+// ---------------------------------------------------------------------------
+
+/// 读一个按键。返回 None 表示标准输入不是控制台（脚本、CI、重定向），按退出处理。
+#[cfg(windows)]
+fn read_key() -> Option<u8> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetStdHandle(n_std_handle: u32) -> isize;
+        fn GetConsoleMode(h_console_handle: isize, lp_mode: *mut u32) -> i32;
+    }
+    #[link(name = "msvcrt")]
+    extern "C" {
+        fn _getch() -> i32;
+    }
+    // STD_INPUT_HANDLE = (DWORD)-10
+    const STD_INPUT_HANDLE: u32 = -10i32 as u32;
+    let handle = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
+    let mut mode = 0u32;
+    if unsafe { GetConsoleMode(handle, &mut mode) } == 0 {
+        return None;
+    }
+    Some(unsafe { _getch() } as u8)
+}
+
+#[cfg(not(windows))]
+fn read_key() -> Option<u8> {
+    use std::io::Read;
+    let mut buf = [0u8; 1];
+    match std::io::stdin().read(&mut buf) {
+        Ok(1) => Some(buf[0]),
+        _ => None,
+    }
+}
+
+/// 控制台可视窗口的行数。拿不到时返回 None。
+#[cfg(windows)]
+fn console_height() -> Option<usize> {
+    #[repr(C)]
+    struct Coord {
+        x: i16,
+        y: i16,
+    }
+    #[repr(C)]
+    struct SmallRect {
+        left: i16,
+        top: i16,
+        right: i16,
+        bottom: i16,
+    }
+    #[repr(C)]
+    struct ConsoleScreenBufferInfo {
+        size: Coord,
+        cursor_position: Coord,
+        attributes: u16,
+        window: SmallRect,
+        maximum_window_size: Coord,
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetStdHandle(n_std_handle: u32) -> isize;
+        fn GetConsoleScreenBufferInfo(h_console_output: isize, info: *mut ConsoleScreenBufferInfo) -> i32;
+    }
+    // STD_OUTPUT_HANDLE = (DWORD)-11
+    const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+    let handle = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
+    let mut info = ConsoleScreenBufferInfo {
+        size: Coord { x: 0, y: 0 },
+        cursor_position: Coord { x: 0, y: 0 },
+        attributes: 0,
+        window: SmallRect {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        },
+        maximum_window_size: Coord { x: 0, y: 0 },
+    };
+    if unsafe { GetConsoleScreenBufferInfo(handle, &mut info) } == 0 {
+        return None;
+    }
+    Some((info.window.bottom - info.window.top + 1).max(1) as usize)
+}
+
+#[cfg(not(windows))]
+fn console_height() -> Option<usize> {
+    None
+}
+
+/// 打印一屏换行，把之前的内容顶出屏幕（保留滚动缓冲区，不擦除历史）。
+fn scroll_off_screen() {
+    let height = console_height().unwrap_or(40);
+    print!("{}", "\n".repeat(height));
+    let _ = std::io::stdout().flush();
+}
+
+// ---------------------------------------------------------------------------
 // 输出排版小工具
 // ---------------------------------------------------------------------------
 
@@ -158,13 +266,13 @@ fn display_width(s: &str) -> usize {
         .sum()
 }
 
-fn kv(key: &str, value: impl AsRef<str>) -> String {
+pub(crate) fn kv(key: &str, value: impl AsRef<str>) -> String {
     let value = value.as_ref();
     let pad = 34usize.saturating_sub(display_width(key));
     format!("    {}{} : {}", key, " ".repeat(pad), value)
 }
 
-fn section(title: &str) {
+pub(crate) fn section(title: &str) {
     println!();
     println!("=== {} ===", title);
 }
@@ -178,6 +286,14 @@ fn hex(bytes: &[u8]) -> String {
         .map(|b| format!("{:02X}", b))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// 库里的 Option<bool> 字段：None 表示解析阶段没给出。
+fn fmt_opt_bool(value: Option<bool>) -> String {
+    match value {
+        Some(v) => format!("Some({})", v),
+        None => "None（parse 阶段未给出）".to_string(),
+    }
 }
 
 /// 打印较长的十六进制字段，每行 16 字节，续行与键值对的值列对齐。
@@ -210,7 +326,7 @@ fn bits8(byte: u8) -> String {
 }
 
 /// 微秒时间戳 -> UTC 字符串。
-fn fmt_utc_us(us: u64) -> String {
+pub(crate) fn fmt_utc_us(us: u64) -> String {
     if us == 0 {
         return "0（未记录）".to_string();
     }
@@ -245,7 +361,7 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-fn mode_name(mode: u16) -> &'static str {
+pub(crate) fn mode_name(mode: u16) -> &'static str {
     match mode {
         0 => "标准",
         1 => "upk",
@@ -269,7 +385,7 @@ fn mode_name(mode: u16) -> &'static str {
     }
 }
 
-fn level_name(level: u8) -> &'static str {
+pub(crate) fn level_name(level: u8) -> &'static str {
     match level {
         3 => "初级",
         4 => "中级",
@@ -480,7 +596,7 @@ fn bitmap_mine_count(bytes: &[u8], total_bits: usize) -> usize {
 // 解析错误的中文描述
 // ---------------------------------------------------------------------------
 
-fn describe_parse_error(e: &ms_toollib::ErrReadVideoReason) -> String {
+pub(crate) fn describe_parse_error(e: &ms_toollib::ErrReadVideoReason) -> String {
     use ms_toollib::ErrReadVideoReason as R;
     match e {
         R::CanNotFindFile => "找不到文件".to_string(),
@@ -503,18 +619,18 @@ fn describe_parse_error(e: &ms_toollib::ErrReadVideoReason) -> String {
 // 打印：文件信息与头部
 // ---------------------------------------------------------------------------
 
-#[allow(clippy::too_many_arguments)]
-fn print_file_info(path: &Path, file_size: usize, version: u8) {
+fn print_file_info(path: &Path, file_size: usize, format: VideoFormat, basis: &str, note: Option<&String>) {
     section("文件信息");
     let abs = std::path::absolute(path)
         .map(|p| p.display().to_string())
         .unwrap_or_else(|_| path.display().to_string());
     println!("{}", kv("路径", abs));
     println!("{}", kv("文件大小", format!("{} 字节", file_size)));
-    println!(
-        "{}",
-        kv("格式版本", format!("{}（原始字节 0x{:02X}）", version, version))
-    );
+    println!("{}", kv("录像格式", format.label()));
+    println!("{}", kv("识别依据", basis));
+    if let Some(note) = note {
+        println!("{}", kv("注意", note.clone()));
+    }
 }
 
 fn print_flag_byte(
@@ -549,9 +665,12 @@ fn print_flag_byte(
     );
 }
 
-fn print_header(header: &Evf4Header, video: &EvfVideo, nf_bit_trusted: bool) {
-    let data = &video.data;
-
+/// EVF v4 特有的两个标志字节：逐位展开，并用库字段交叉标注。
+fn print_evf_flag_bytes(
+    header: &Evf4Header,
+    data: &BaseVideo<Vec<Vec<i32>>>,
+    nf_bit_trusted: bool,
+) {
     section("头部：标志字节（来源：按 EVF v4 格式直接解码原始字节）");
     let bit4 = header.summary & 0b0001_0000 != 0;
     print_flag_byte(
@@ -627,16 +746,30 @@ fn print_header(header: &Evf4Header, video: &EvfVideo, nf_bit_trusted: bool) {
         0b0001_1111,
     );
 
-    section("头部：基础字段（来源：ms_toollib 解析结果 EvfVideo.data）");
-    println!("{}", kv("行数 height（rows）", header.height.to_string()));
-    println!("{}", kv("列数 width（columns）", header.width.to_string()));
-    println!(
-        "{}",
-        kv(
-            "雷数 mine_num",
-            format!("{}（局面位图按位统计 = {}）", data.mine_num, bitmap_mine_count(&header.board_bitmap, header.height as usize * header.width as usize))
-        )
-    );
+}
+
+/// 头部字段：所有格式共用一套，全部取自库解析后的 BaseVideo。
+/// `evf4` 只在 EVF 4 时有值，用于补充该格式独有的标志字节与设备/局面位图等字段。
+fn print_header(data: &BaseVideo<Vec<Vec<i32>>>, evf4: Option<&Evf4Extra>) {
+    if let Some(extra) = evf4 {
+        print_evf_flag_bytes(&extra.header, data, extra.nf_bit_trusted);
+    }
+
+    section("头部：基础字段（来源：ms_toollib 解析结果 BaseVideo）");
+    println!("{}", kv("行数 height（rows）", data.height.to_string()));
+    println!("{}", kv("列数 width（columns）", data.width.to_string()));
+    let mine_num_text = match evf4 {
+        Some(extra) => format!(
+            "{}（局面位图按位统计 = {}）",
+            data.mine_num,
+            bitmap_mine_count(
+                &extra.header.board_bitmap,
+                extra.header.height as usize * extra.header.width as usize
+            )
+        ),
+        None => data.mine_num.to_string(),
+    };
+    println!("{}", kv("雷数 mine_num", mine_num_text));
     println!(
         "{}",
         kv(
@@ -644,18 +777,16 @@ fn print_header(header: &Evf4Header, video: &EvfVideo, nf_bit_trusted: bool) {
             format!("{}（{}）", data.level, level_name(data.level))
         )
     );
-    println!(
-        "{}",
-        kv(
-            "格子像素尺寸 cell_pixel_size",
-            format!(
-                "{}（局面像素尺寸 {} × {}）",
-                data.cell_pixel_size,
-                header.height as usize * header.cell_pixel_size as usize,
-                header.width as usize * header.cell_pixel_size as usize
-            )
-        )
-    );
+    let cell_text = match evf4 {
+        Some(extra) => format!(
+            "{}（局面像素尺寸 {} × {}）",
+            data.cell_pixel_size,
+            extra.header.height as usize * data.cell_pixel_size as usize,
+            extra.header.width as usize * data.cell_pixel_size as usize
+        ),
+        None => data.cell_pixel_size.to_string(),
+    };
+    println!("{}", kv("格子像素尺寸 cell_pixel_size", cell_text));
     println!(
         "{}",
         kv(
@@ -680,7 +811,23 @@ fn print_header(header: &Evf4Header, video: &EvfVideo, nf_bit_trusted: bool) {
             )
         )
     );
+    println!("{}", kv("盲扫 nf", fmt_opt_bool(data.nf)));
     println!("{}", kv("国家 country", format!("'{}'", data.country)));
+    println!(
+        "{}",
+        kv("问号设置 use_question", data.use_question.to_string())
+    );
+    println!(
+        "{}",
+        kv(
+            "光标限制 use_cursor_pos_lim",
+            data.use_cursor_pos_lim.to_string()
+        )
+    );
+    println!(
+        "{}",
+        kv("触雷重开 use_auto_replay", data.use_auto_replay.to_string())
+    );
     println!(
         "{}",
         kv(
@@ -705,45 +852,48 @@ fn print_header(header: &Evf4Header, video: &EvfVideo, nf_bit_trusted: bool) {
         );
     }
 
-    section("头部：标识与文本字段（来源：ms_toollib 解析结果 EvfVideo.data）");
+    section("头部：标识与文本字段（来源：ms_toollib 解析结果 BaseVideo）");
     println!("{}", kv("software", format!("'{}'", data.software)));
-    println!(
-        "{}",
-        kv(
-            "translated（bit3）",
-            format!(
-                "{}（{}）",
-                data.translated,
+    // translated / translate_software / original_encoding 只有 EVF 4 的头部记录。
+    if evf4.is_some() {
+        println!(
+            "{}",
+            kv(
+                "translated（bit3）",
+                format!(
+                    "{}（{}）",
+                    data.translated,
+                    if data.translated {
+                        "转码录像，头部含转码软件与原始编码"
+                    } else {
+                        "非转码录像，头部无转码软件与原始编码字段"
+                    }
+                )
+            )
+        );
+        println!(
+            "{}",
+            kv(
+                "translate_software",
                 if data.translated {
-                    "转码录像，头部含转码软件与原始编码"
+                    format!("'{}'", data.translate_software)
                 } else {
-                    "非转码录像，头部无转码软件与原始编码字段"
+                    "'（不存在）'".to_string()
                 }
             )
-        )
-    );
-    println!(
-        "{}",
-        kv(
-            "translate_software",
-            if data.translated {
-                format!("'{}'", data.translate_software)
-            } else {
-                "'（不存在）'".to_string()
-            }
-        )
-    );
-    println!(
-        "{}",
-        kv(
-            "original_encoding",
-            if data.translated {
-                format!("'{}'", data.original_encoding)
-            } else {
-                "'（不存在）'".to_string()
-            }
-        )
-    );
+        );
+        println!(
+            "{}",
+            kv(
+                "original_encoding",
+                if data.translated {
+                    format!("'{}'", data.original_encoding)
+                } else {
+                    "'（不存在）'".to_string()
+                }
+            )
+        );
+    }
     println!(
         "{}",
         kv("player_identifier", format!("'{}'", data.player_identifier))
@@ -757,43 +907,48 @@ fn print_header(header: &Evf4Header, video: &EvfVideo, nf_bit_trusted: bool) {
         kv("unique_identifier", format!("'{}'", data.unique_identifier))
     );
 
-    section("头部：设备、初始局面与自定义指标（来源：按 EVF v4 格式直接解码原始字节）");
-    println!(
-        "{}",
-        kv(
-            "device_uuid 长度",
-            format!("{} 字节", header.device_uuid.len())
-        )
-    );
-    print_hex_field("device_uuid（hex）", &header.device_uuid);
-    println!(
-        "{}",
-        kv(
-            "局面位图长度",
-            format!(
-                "ceil({} × {} / 8) = {} 字节",
-                header.height,
-                header.width,
-                header.board_bitmap.len()
+    if let Some(extra) = evf4 {
+        let header = &extra.header;
+        section("头部：设备、初始局面与自定义指标（来源：按 EVF v4 格式直接解码原始字节）");
+        println!(
+            "{}",
+            kv(
+                "device_uuid 长度",
+                format!("{} 字节", header.device_uuid.len())
             )
-        )
-    );
-    print_hex_field("局面位图（hex）", &header.board_bitmap);
-    println!(
-        "{}",
-        kv(
-            "自定义指标数量",
-            header.custom_indices.len().to_string()
-        )
-    );
-    for (i, key) in header.custom_indices.iter().enumerate() {
-        println!("{}", kv(&format!("自定义指标[{}]", i), format!("'{}'", key)));
+        );
+        print_hex_field("device_uuid（hex）", &header.device_uuid);
+        println!(
+            "{}",
+            kv(
+                "局面位图长度",
+                format!(
+                    "ceil({} × {} / 8) = {} 字节",
+                    header.height,
+                    header.width,
+                    header.board_bitmap.len()
+                )
+            )
+        );
+        print_hex_field("局面位图（hex）", &header.board_bitmap);
+        println!(
+            "{}",
+            kv(
+                "自定义指标数量",
+                header.custom_indices.len().to_string()
+            )
+        );
+        for (i, key) in header.custom_indices.iter().enumerate() {
+            println!("{}", kv(&format!("自定义指标[{}]", i), format!("'{}'", key)));
+        }
     }
 }
 
-/// 头部自解结果与库字段逐项比对，返回不一致项的描述；全部一致时返回空向量。
-fn compare_header_with_library(header: &Evf4Header, video: &EvfVideo) -> Vec<String> {
-    let data = &video.data;
+/// 头部字段自解结果与库字段逐项比对，返回不一致项的描述；全部一致时返回空向量。
+fn compare_header_with_library(
+    header: &Evf4Header,
+    data: &BaseVideo<Vec<Vec<i32>>>,
+) -> Vec<String> {
     let mut diff = Vec::new();
     let mut check = |name: &str, probe: String, lib: String| {
         if probe != lib {
@@ -883,7 +1038,12 @@ fn compare_header_with_library(header: &Evf4Header, video: &EvfVideo) -> Vec<Str
 // 打印：事件流
 // ---------------------------------------------------------------------------
 
-fn event_line(index: usize, rec: &VideoActionStateRecorder, cell_px: u16, analysed: bool) -> String {
+pub(crate) fn event_line(
+    index: usize,
+    rec: &VideoActionStateRecorder,
+    cell_px: u16,
+    analysed: bool,
+) -> String {
     let tail = if analysed {
         format!(
             "  useful_level={} mouse_state={:?}",
@@ -930,10 +1090,14 @@ fn event_index_debug(value: &ms_toollib::IndexValue) -> String {
     }
 }
 
-fn print_events(video: &EvfVideo, analysed: bool) {
-    let events = &video.data.video_action_state_recorder;
+pub(crate) fn print_events(data: &BaseVideo<Vec<Vec<i32>>>, analysed: bool, full: bool) {
+    let events = &data.video_action_state_recorder;
     let total = events.len();
-    section(&format!("事件流（共 {} 条，仅打印首尾）", total));
+    if full {
+        section(&format!("事件流（共 {} 条，完整）", total));
+    } else {
+        section(&format!("事件流（共 {} 条，仅打印首尾）", total));
+    }
 
     let mut stats: BTreeMap<String, usize> = BTreeMap::new();
     for rec in events {
@@ -954,8 +1118,14 @@ fn print_events(video: &EvfVideo, analysed: bool) {
         println!("    (事件流为空)");
         return;
     }
-    let cell_px = video.data.cell_pixel_size as u16;
+    let cell_px = data.cell_pixel_size as u16;
     println!();
+    if full {
+        for (i, rec) in events.iter().enumerate() {
+            println!("{}", event_line(i, rec, cell_px, analysed));
+        }
+        return;
+    }
     let limit = HEAD_EVENTS + TAIL_EVENTS;
     if total <= limit {
         for (i, rec) in events.iter().enumerate() {
@@ -979,23 +1149,21 @@ fn print_events(video: &EvfVideo, analysed: bool) {
 // 打印：统计与校验
 // ---------------------------------------------------------------------------
 
-fn print_stats(
-    path: &Path,
-    header: &Evf4Header,
-    video: &EvfVideo,
-    parse_flags: &ParseFlags,
-    analyse_result: &Result<(), String>,
-    nf_bit_trusted: bool,
-) {
-    let data = &video.data;
-    let file_size = data.raw_data.len();
+fn print_stats(report: &Report) {
+    let data = &report.data;
+    let parse_flags = &report.parse_flags;
+    let analyse_result = &report.analyse_result;
+    let file_size = report.file_size;
     section("统计与校验（ms_toollib parse + analyse）");
 
     println!(
         "{}",
         kv(
             "解析结果",
-            format!("成功（EvfVideo::parse，版本 v{}）", video.version)
+            match &report.evf4 {
+                Some(extra) => format!("成功（EvfVideo::parse，版本 v{}）", extra.version),
+                None => format!("成功（{}::parse）", report.format.parser_name()),
+            }
         )
     );
     match analyse_result {
@@ -1034,14 +1202,11 @@ fn print_stats(
     println!("{}", kv("is_fair（公平完成）", parse_flags.is_fair.to_string()));
     println!(
         "{}",
-        kv(
-            "nf（盲扫）",
-            match parse_flags.nf {
-                Some(v) => format!("Some({}){}", v, if nf_bit_trusted { "，该位可信" } else { "，该位不可信" }),
-                None => "None（头部该位不可信，库拒绝按位判定）".to_string(),
-            }
-        )
+        kv("nf（盲扫）", fmt_parse_stage_nf(report))
     );
+    if let Some(note) = parse_stage_note(report.format) {
+        println!("    注：{}", note);
+    }
 
     if analyse_result.is_ok() {
         println!();
@@ -1208,24 +1373,32 @@ fn print_stats(
         }
     }
 
-    // 4. 头部自解结果与库字段一致性
-    let diff = compare_header_with_library(header, video);
-    if diff.is_empty() {
-        println!("    [通过] 自解头部字段与库解析字段完全一致");
-    } else {
-        println!("    [异常] 自解头部字段与库解析字段有 {} 处不一致：", diff.len());
-        for d in &diff {
-            println!("           - {}", d);
+    // 4. 头部自解结果与库字段一致性（只有 EVF 4 有自解头这份对照）
+    if let Some(extra) = &report.evf4 {
+        let diff = compare_header_with_library(&extra.header, &report.data);
+        if diff.is_empty() {
+            println!("    [通过] 自解头部字段与库解析字段完全一致");
+        } else {
+            println!("    [异常] 自解头部字段与库解析字段有 {} 处不一致：", diff.len());
+            for d in &diff {
+                println!("           - {}", d);
+            }
         }
     }
 
     // 5. 文件结构完整性
     let trailing = file_size.saturating_sub(data.offset);
     if data.offset <= file_size {
-        println!(
-            "    [通过] 文件结构完整：头部结束于偏移 0x{:04X}，解析结束于 0x{:04X}，文件 {} 字节，尾部剩余 {} 字节",
-            header.events_offset, data.offset, file_size, trailing
-        );
+        match &report.evf4 {
+            Some(extra) => println!(
+                "    [通过] 文件结构完整：头部结束于偏移 0x{:04X}，解析结束于 0x{:04X}，文件 {} 字节，尾部剩余 {} 字节",
+                extra.header.events_offset, data.offset, file_size, trailing
+            ),
+            None => println!(
+                "    [信息] 解析结束于偏移 0x{:04X}，文件 {} 字节，尾部剩余 {} 字节",
+                data.offset, file_size, trailing
+            ),
+        }
     } else {
         println!(
             "    [异常] 解析偏移 0x{:04X} 超出文件长度 {} 字节，文件被截断",
@@ -1233,11 +1406,38 @@ fn print_stats(
         );
     }
 
-    // 6. 校验和
-    print_hex_field("校验和 checksum", &data.checksum);
+    // 6. 校验和（只有 EVF 4 的解析会读到校验和）
+    if report.evf4.is_some() {
+        print_hex_field("校验和 checksum", &data.checksum);
+    }
 
     // 7. 路径回显，便于确认拖放的是哪个文件
-    println!("{}", kv("检查的文件", path.display().to_string()));
+    println!("{}", kv("检查的文件", report.path.display().to_string()));
+}
+
+/// parse 阶段的 nf：EVF 4 还要说明头部该位是否可信。
+fn fmt_parse_stage_nf(report: &Report) -> String {
+    let trusted = report.evf4.as_ref().map(|extra| extra.nf_bit_trusted);
+    match (report.parse_flags.nf, trusted) {
+        (Some(v), Some(true)) => format!("Some({})，该位可信", v),
+        (Some(v), Some(false)) => format!("Some({})，该位不可信", v),
+        (Some(v), None) => format!("Some({})", v),
+        (None, Some(_)) => "None（头部该位不可信，库拒绝按位判定）".to_string(),
+        (None, None) => "None（parse 阶段库未给出）".to_string(),
+    }
+}
+
+/// parse 阶段哪些格式还判定不了录像标志，给出说明。
+fn parse_stage_note(format: VideoFormat) -> Option<&'static str> {
+    match format {
+        VideoFormat::Avf => {
+            Some("avf 在 parse 阶段无法判定是否扫完，上面是库的初始值，请看 analyse 后回填的值。")
+        }
+        VideoFormat::Mvf => Some(
+            "Clone 2006/2007 在 parse 阶段无法判定是否扫完（0.97 由头部 3BV 与已解 3BV 比较得出）。",
+        ),
+        _ => None,
+    }
 }
 
 /// parse 阶段（analyse 之前）读出的头部标志，analyse 会覆盖其中一部分。
@@ -1252,7 +1452,29 @@ struct ParseFlags {
 // 主流程
 // ---------------------------------------------------------------------------
 
-fn run(path: &Path) -> Result<(), ViewerError> {
+/// 一次读取 + 解析 + analyse 的结果，供首屏与按 d 后的完整输出重复打印。
+///
+/// 所有格式解析后都是 `BaseVideo`，所以字段与事件流共用一套打印逻辑；
+/// 只有 EVF 4 额外保留自解头（用于标志字节、设备 uuid、局面位图等该格式独有的内容）。
+struct Report {
+    path: PathBuf,
+    file_size: usize,
+    format: VideoFormat,
+    basis: String,
+    extension_note: Option<String>,
+    data: BaseVideo<Vec<Vec<i32>>>,
+    parse_flags: ParseFlags,
+    analyse_result: Result<(), String>,
+    evf4: Option<Evf4Extra>,
+}
+
+struct Evf4Extra {
+    version: u8,
+    header: Evf4Header,
+    nf_bit_trusted: bool,
+}
+
+fn read_file(path: &Path) -> Result<Vec<u8>, ViewerError> {
     let raw = std::fs::read(path).map_err(|e| {
         let msg = match e.kind() {
             std::io::ErrorKind::NotFound => format!("文件不存在：{}", path.display()),
@@ -1265,84 +1487,146 @@ fn run(path: &Path) -> Result<(), ViewerError> {
     })?;
 
     if raw.is_empty() {
+        return Err((format!("文件为空，不是有效的录像：{}", path.display()), 3));
+    }
+    Ok(raw)
+}
+
+fn load_report(path: &Path) -> Result<Report, ViewerError> {
+    let raw = read_file(path)?;
+    let detected = formats::detect(&raw, path).map_err(|msg| (msg, 4))?;
+    let name = path.to_string_lossy().to_string();
+
+    let (mut data, evf4_parts) = match detected.format {
+        VideoFormat::Evf4 => {
+            let version = raw[0];
+            if version != EVF_VERSION {
+                let msg = if version < EVF_VERSION {
+                    format!(
+                        "这不是 EVF 4 文件：文件首字节（版本号）为 {}，属于 EVF v0.{}，本工具只解析 EVF 4",
+                        version, version
+                    )
+                } else {
+                    format!(
+                        "不支持的文件：文件首字节为 {}，版本号不是 EVF 4（可能不是 EVF 录像，或来自更新的软件）",
+                        version
+                    )
+                };
+                return Err((msg, 4));
+            }
+            let header = probe_header(&raw)
+                .map_err(|msg| (format!("EVF 4 头部解析失败：{}", msg), 5))?;
+            let mut video = <EvfVideo as NewSomeVideo2<Vec<u8>, &str>>::new(raw.clone(), &name);
+            check_parse(guarded(|| video.parse()), "EVF 4")?;
+            (video.data, Some((version, header)))
+        }
+        VideoFormat::Rmv => {
+            let mut video = <RmvVideo as NewSomeVideo2<Vec<u8>, &str>>::new(raw.clone(), &name);
+            check_parse(guarded(|| video.parse()), "RMV")?;
+            (video.data, None)
+        }
+        VideoFormat::Avf => {
+            let mut video = <AvfVideo as NewSomeVideo2<Vec<u8>, &str>>::new(raw.clone(), &name);
+            check_parse(guarded(|| video.parse()), "AVF")?;
+            (video.data, None)
+        }
+        VideoFormat::Mvf => {
+            let mut video = <MvfVideo as NewSomeVideo2<Vec<u8>, &str>>::new(raw.clone(), &name);
+            check_parse(guarded(|| video.parse()), "MVF")?;
+            (video.data, None)
+        }
+    };
+
+    // MVF 的 parse 认不出文件头时会直接返回 Ok 而不填任何字段，这里补一道检查。
+    if detected.format == VideoFormat::Mvf && (data.width == 0 || data.height == 0) {
         return Err((
-            format!("文件为空，不是有效的 EVF v4 录像：{}", path.display()),
-            3,
+            "MVF 文件头不是已知的 Minesweeper Clone 版本（0.97 beta / 2006 / 2007），无法解析"
+                .to_string(),
+            5,
         ));
     }
 
-    let version = raw[0];
-    if version != EVF_VERSION {
-        let msg = if version < EVF_VERSION {
-            format!(
-                "这不是 EVF 4 文件：文件首字节（版本号）为 {}，属于 EVF v0.{}，本工具只解析 EVF 4",
-                version, version
-            )
-        } else {
-            format!(
-                "不支持的文件：文件首字节为 {}，版本号不是 EVF 4（可能不是 EVF 录像，或来自更新的软件）",
-                version
-            )
-        };
-        return Err((msg, 4));
-    }
-
-    let header = probe_header(&raw)
-        .map_err(|msg| (format!("EVF 4 头部解析失败：{}", msg), 5))?;
-
-    let name = path.to_string_lossy().to_string();
-    let mut video = <EvfVideo as NewSomeVideo2<Vec<u8>, &str>>::new(raw.clone(), &name);
-
-    match guarded(|| video.parse()) {
-        Ok(Ok(())) => {}
-        Ok(Err(e)) => {
-            return Err((
-                format!("解析 EVF 4 内容失败：{}", describe_parse_error(&e)),
-                5,
-            ))
-        }
-        Err(panic_msg) => {
-            return Err((
-                format!(
-                    "解析 EVF 4 内容时发生内部异常（文件可能被截断或损坏）：{}",
-                    panic_msg
-                ),
-                5,
-            ))
-        }
-    }
-
     let parse_flags = ParseFlags {
-        is_completed: video.data.is_completed,
-        is_official: video.data.is_official,
-        is_fair: video.data.is_fair,
-        nf: video.data.nf,
+        is_completed: data.is_completed,
+        is_official: data.is_official,
+        is_fair: data.is_fair,
+        nf: data.nf,
     };
     // 库对这批元扫雷版本的 NF 位会置 None（见 evf_video.rs 的 is_nf_bit_untrusted）。
     // 用“库给出的 nf 是否恰好等于头部 bit4”反推该位是否可信，保证与库实现一致。
-    let nf_bit = header.summary & 0b0001_0000 != 0;
-    let nf_bit_trusted = parse_flags.nf == Some(nf_bit);
+    let nf_bit_trusted = match &evf4_parts {
+        Some((_, header)) => parse_flags.nf == Some(header.summary & 0b0001_0000 != 0),
+        None => false,
+    };
 
-    let analyse_result = guarded(|| video.data.analyse());
-    let analysed = analyse_result.is_ok();
+    let analyse_result = guarded(|| data.analyse());
+    let evf4 = evf4_parts.map(|(version, header)| Evf4Extra {
+        version,
+        header,
+        nf_bit_trusted,
+    });
 
-    print_file_info(path, raw.len(), version);
-    print_header(&header, &video, nf_bit_trusted);
-    print_events(&video, analysed);
-    print_stats(path, &header, &video, &parse_flags, &analyse_result, nf_bit_trusted);
+    Ok(Report {
+        path: path.to_path_buf(),
+        file_size: raw.len(),
+        format: detected.format,
+        basis: detected.basis.clone(),
+        extension_note: detected.conflict_note(),
+        data,
+        parse_flags,
+        analyse_result,
+        evf4,
+    })
+}
+
+/// guard 后的 parse 结果统一转成中文错误。
+fn check_parse(
+    result: Result<Result<(), ms_toollib::ErrReadVideoReason>, String>,
+    format_label: &str,
+) -> Result<(), ViewerError> {
+    match result {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(e)) => Err((
+            format!("解析 {} 内容失败：{}", format_label, describe_parse_error(&e)),
+            5,
+        )),
+        Err(panic_msg) => Err((
+            format!(
+                "解析 {} 内容时发生内部异常（文件可能被截断或损坏）：{}",
+                format_label, panic_msg
+            ),
+            5,
+        )),
+    }
+}
+
+/// 打印一遍报告。`full_events` 为 true 时事件流不截断（全部字段照常打印）。
+fn print_report(report: &Report, full_events: bool) {
+    print_file_info(
+        &report.path,
+        report.file_size,
+        report.format,
+        &report.basis,
+        report.extension_note.as_ref(),
+    );
+    print_header(&report.data, report.evf4.as_ref());
+    print_events(&report.data, report.analyse_result.is_ok(), full_events);
+    print_stats(report);
 
     println!();
     let _ = std::io::stdout().flush();
-    Ok(())
 }
 
 fn print_usage() {
-    println!("EVF 4 查看器（evf4_viewer）");
+    println!("扫雷录像查看器（evf4_viewer）");
+    println!();
+    println!("支持格式：EVF 4（.evf）、RMV（.rmv）、AVF（.avf）、MVF（.mvf）。");
+    println!("格式按文件头识别，认不出来时才按扩展名兜底。");
     println!();
     println!("用法：");
-    println!("  evf4_viewer.exe <文件路径.evf>");
+    println!("  evf4_viewer.exe <录像文件>");
     println!();
-    println!("也可以直接把 .evf 文件拖到 evf4_viewer.exe 图标上运行。");
+    println!("也可以直接把录像文件拖到 evf4_viewer.exe 图标上运行。");
 }
 
 fn main() -> ExitCode {
@@ -1364,16 +1648,32 @@ fn main() -> ExitCode {
     }
 
     let path = Path::new(&args[1]);
-    let code = match run(path) {
-        Ok(()) => 0u8,
+    let report = match load_report(path) {
+        Ok(report) => report,
         Err((msg, code)) => {
             let _ = std::io::stdout().flush();
             eprintln!();
             eprintln!("[错误] {}", msg);
             let _ = std::io::stderr().flush();
-            code
+            pause_before_exit();
+            return ExitCode::from(code);
         }
     };
-    pause_before_exit();
-    ExitCode::from(code)
+
+    print_report(&report, false);
+
+    loop {
+        println!();
+        println!("按 d 重新输出完整信息（全部字段 + 完整事件流），按其它任意键退出...");
+        let _ = std::io::stdout().flush();
+        match read_key() {
+            Some(b'd') | Some(b'D') => {
+                scroll_off_screen();
+                print_report(&report, true);
+            }
+            _ => break,
+        }
+    }
+
+    ExitCode::from(0)
 }

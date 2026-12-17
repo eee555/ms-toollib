@@ -1238,6 +1238,14 @@ pub fn valid_time_period(software: &str) -> Result<(String, String), String> {
         "元3.3.3" => Ok(("1783612800".to_string(), "4102415999".to_string())),
         // 2026-08-11 00:00:00 发布
         "元3.3.4" => Ok(("1786377600".to_string(), "4102415999".to_string())),
+        // 2026-12-11 22:12:42 UTC 打包，2026-12-24 00:00:00 UTC 失效
+        "Vibiter 0.1.1" => Ok(("1797027162".to_string(), "1798070400".to_string())),
+        // 2026-12-13 18:47:12 UTC 打包，2026-12-24 00:00:00 UTC 失效
+        "Vibiter 0.2.0" => Ok(("1797187632".to_string(), "1798070400".to_string())),
+        // 2026-12-14 11:24:00 UTC 打包，2026-12-24 00:00:00 UTC 失效
+        "Vibiter 0.2.1" => Ok(("1797247440".to_string(), "1798070400".to_string())),
+        // 2026-12-16 18:22:39 UTC 打包
+        "Vibiter 0.2.2" => Ok(("1797445359".to_string(), "4102415999".to_string())),
         _ => Err(String::from("Unknown software: ") + software),
     }
 }
@@ -1304,5 +1312,30 @@ impl<T> BaseVideo<T> {
         } else {
             return 1;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_time_period;
+
+    #[test]
+    fn vibiter_version_periods() {
+        assert_eq!(
+            valid_time_period("Vibiter 0.1.1").unwrap(),
+            ("1797027162".to_string(), "1798070400".to_string())
+        );
+        assert_eq!(
+            valid_time_period("Vibiter 0.2.0").unwrap(),
+            ("1797187632".to_string(), "1798070400".to_string())
+        );
+        assert_eq!(
+            valid_time_period("Vibiter 0.2.1").unwrap(),
+            ("1797247440".to_string(), "1798070400".to_string())
+        );
+        assert_eq!(
+            valid_time_period("Vibiter 0.2.2").unwrap(),
+            ("1797445359".to_string(), "4102415999".to_string())
+        );
     }
 }

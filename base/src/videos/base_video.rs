@@ -1661,7 +1661,11 @@ impl<T> BaseVideo<T> {
             || software.starts_with("Minesweeper Clone 2006")
             || software.starts_with("Minesweeper Clone 2007")
         {
-        } else if software.starts_with("Vibiter ") {
+        } else if self.software == "Vibiter 0.1.1"
+            || self.software == "Vibiter 0.2.0"
+            || self.software == "Vibiter 0.2.1"
+            || self.software == "Vibiter 0.2.2"
+        {
             if self.checksum.iter().all(|&e| e == self.checksum[0]) {
                 // 大概率是使用了测试用的校验和
                 return 1;
@@ -1999,5 +2003,12 @@ mod tests {
         let mut video = vibiter_video();
         video.mode = 1;
         assert_eq!(video.is_valid(), 3);
+    }
+
+    #[test]
+    fn unlisted_vibiter_version_fails_is_valid() {
+        let mut video = vibiter_video();
+        video.software = "Vibiter development".to_string();
+        assert_eq!(video.is_valid(), 1);
     }
 }

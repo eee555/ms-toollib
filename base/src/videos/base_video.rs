@@ -1650,7 +1650,7 @@ impl<T> BaseVideo<T> {
             return 1;
         }
         // 由其他录像转码而来的录像，不应该通过
-        if !self.translated {
+        if self.translated {
             return 1;
         }
         // software是“软件名+版本号”，这里按软件名前缀判断，同时兼容不带版本号的旧值

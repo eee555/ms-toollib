@@ -1661,6 +1661,23 @@ impl<T> BaseVideo<T> {
             || software.starts_with("Minesweeper Clone 2006")
             || software.starts_with("Minesweeper Clone 2007")
         {
+        } else if self.software == "Vibiter 0.1.1"
+            || self.software == "Vibiter 0.2.0"
+            || self.software == "Vibiter 0.2.1"
+            || self.software == "Vibiter 0.2.2"
+        {
+            if self.checksum.iter().all(|&e| e == self.checksum[0]) {
+                // 大概率是使用了测试用的校验和
+                return 1;
+            }
+            if !self.is_fair {
+                // 被软件判定使用了辅助手段
+                return 1;
+            }
+            if self.mode != 0 {
+                // Vibiter 只写入标准模式
+                return 3;
+            }
         } else if software.starts_with("元3.1.9") {
             if self.checksum.iter().all(|&e| e == self.checksum[0]) {
                 // 大概率是使用了测试用的校验和
@@ -1926,7 +1943,21 @@ impl<T> BaseVideo<T> {
 
 #[cfg(test)]
 mod tests {
-    use super::valid_time_period;
+    use super::{valid_time_period, BaseVideo};
+    use crate::videos::types::VideoActionStateRecorder;
+
+    fn vibiter_video() -> BaseVideo<Vec<Vec<i32>>> {
+        let mut video = BaseVideo::<Vec<Vec<i32>>>::default();
+        video.software = "Vibiter 0.2.2".to_string();
+        video.start_time = 1797445359 * 1_000_000;
+        video.is_completed = true;
+        video.is_fair = true;
+        video.mode = 0;
+        video.checksum = vec![0x3b, 0x25, 0x2d, 0x2b, 0x3f, 0x2e, 0x6a, 0x6a];
+        video.static_params.bbbv = 1;
+        video.video_action_state_recorder = vec![VideoActionStateRecorder::default(); 10];
+        video
+    }
 
     #[test]
     fn vibiter_version_periods() {
@@ -1946,5 +1977,38 @@ mod tests {
             valid_time_period("Vibiter 0.2.2").unwrap(),
             ("1797445359".to_string(), "4102415999".to_string())
         );
+    }
+
+    #[test]
+    fn vibiter_video_passes_is_valid() {
+        assert_eq!(vibiter_video().is_valid(), 0);
+    }
+
+    #[test]
+    fn vibiter_video_with_test_checksum_fails_is_valid() {
+        let mut video = vibiter_video();
+        video.checksum = vec![7; 177];
+        assert_eq!(video.is_valid(), 1);
+    }
+
+    #[test]
+    fn vibiter_video_unfair_fails_is_valid() {
+        let mut video = vibiter_video();
+        video.is_fair = false;
+        assert_eq!(video.is_valid(), 1);
+    }
+
+    #[test]
+    fn vibiter_video_nonstandard_mode_is_suspect() {
+        let mut video = vibiter_video();
+        video.mode = 1;
+        assert_eq!(video.is_valid(), 3);
+    }
+
+    #[test]
+    fn unlisted_vibiter_version_fails_is_valid() {
+        let mut video = vibiter_video();
+        video.software = "Vibiter development".to_string();
+        assert_eq!(video.is_valid(), 1);
     }
 }

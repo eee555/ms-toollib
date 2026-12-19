@@ -1649,6 +1649,10 @@ impl<T> BaseVideo<T> {
         if !self.time_in_period(&period_start, &period_end) {
             return 1;
         }
+        // 由其他录像转码而来的录像，不应该通过
+        if !self.translated {
+            return 1;
+        }
         // software是“软件名+版本号”，这里按软件名前缀判断，同时兼容不带版本号的旧值
         let software = self.software.as_str();
         if software.starts_with("Arbiter") {
@@ -1676,7 +1680,7 @@ impl<T> BaseVideo<T> {
             }
             if self.mode != 0 {
                 // Vibiter 只写入标准模式
-                return 3;
+                return 1;
             }
         } else if software.starts_with("元3.1.9") {
             if self.checksum.iter().all(|&e| e == self.checksum[0]) {
@@ -1689,7 +1693,7 @@ impl<T> BaseVideo<T> {
             }
             if self.mode != 0 && self.mode != 5 {
                 // 只允许标准、经典无猜
-                return 3;
+                return 1;
             }
         } else if self.software == "元3.1.11"
             || self.software == "元3.2.0"
@@ -1710,7 +1714,7 @@ impl<T> BaseVideo<T> {
             }
             if self.mode != 0 && self.mode != 5 && self.mode != 6 && self.mode != 10 {
                 // 只允许标准、经典无猜、强无猜、弱可猜
-                return 3;
+                return 1;
             }
         } else {
             // 其他版本都不合法

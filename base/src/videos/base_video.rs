@@ -391,8 +391,7 @@ impl BaseVideo<Vec<Vec<i32>>> {
         self.game_board_stream
             .push(Rc::new(RefCell::new(first_game_board)));
         for ide in 0..self.video_action_state_recorder.len() {
-            let old_ce = b.lce + b.rce + b.dce;
-            let mut effective_click_pos = None;
+            let mut click_path_pos = None;
             // 控制svi的生命周期
             let svi = &mut self.video_action_state_recorder[ide];
             svi.key_dynamic_params
@@ -429,8 +428,8 @@ impl BaseVideo<Vec<Vec<i32>>> {
                         .unwrap();
                     // println!("     {:?}, {:?}", svi.mouse, b.mouse_state);
                     svi.useful_level = u_level;
-                    if b.lce + b.rce + b.dce > old_ce {
-                        effective_click_pos = Some((mouse_event.y as usize, mouse_event.x as usize));
+                    if Self::is_click_path_event(&mouse_event.mouse, b.game_board_state) {
+                        click_path_pos = Some((mouse_event.y as usize, mouse_event.x as usize));
                     }
                     if u_level >= 1 {
                         let mut g_b = GameBoard::new(self.mine_num);
@@ -457,11 +456,8 @@ impl BaseVideo<Vec<Vec<i32>>> {
                 svi.key_dynamic_params.op_solved = 0;
                 svi.key_dynamic_params.isl_solved = 0;
                 // let svi = &self.video_action_state_recorder[ide];
-                // 在下述状态中计算path
-                if b.game_board_state == GameBoardState::Playing
-                    || b.game_board_state == GameBoardState::Win
-                    || b.game_board_state == GameBoardState::Loss
-                {
+                // path 只算 Playing 阶段，Win、Loss 一律不计入
+                if b.game_board_state == GameBoardState::Playing {
                     if self.last_in_board_pos == (u16::MAX, u16::MAX) {
                         // 第一下操作不可能是在局面外的
                         // 初始化只执行一次
@@ -493,7 +489,7 @@ impl BaseVideo<Vec<Vec<i32>>> {
             }
             if b.game_board_state == GameBoardState::Ready {
                 self.reset_click_paths();
-            } else if let Some(pos) = effective_click_pos {
+            } else if let Some(pos) = click_path_pos {
                 self.update_click_paths(pos);
             }
             self.video_action_state_recorder[ide].c_path = self.game_dynamic_params.c_path;
@@ -708,10 +704,25 @@ impl<T> BaseVideo<T> {
         self.game_dynamic_params.e_path = 0.0;
     }
 
-    /// 仅在lce、rce或dce增长时调用，包括计入本局ce的预标雷。
+    /// 判断一次鼠标操作是否计入点击路径：除 mv、pf 外的一切点击事件（按下与抬起各算一个点），
+    /// 且处理完之后局面处于 Playing。preflag、Win、Loss、Display 一律不计入。
+    /// preflag 阶段只能用状态机的 GameBoardState::PreFlaging 判定，光看事件名不够：
+    /// Ready 下能进入 preflag 的是 lc、rc、pf 三者，它们处理之后状态即为 PreFlaging；
+    /// preflag 阶段内的操作处理之后同样仍是 PreFlaging，因此都不记点、也不建立基准点。
+    /// 第一个点落在跳出 preflag 的那次左键弹起上（处理后转入 Playing，贡献 0）；
+    /// 一键获胜时该次操作处理后是 Win，按规则不计入。
+    fn is_click_path_event(e: &str, state_after: GameBoardState) -> bool {
+        e != "mv" && e != "pf" && state_after == GameBoardState::Playing
+    }
+
+    /// 仅在 is_click_path_event 为真时调用，按下与抬起各调用一次。
+    /// 越界坐标与场外哨兵 (height*cell, width*cell) 视为本次操作不存在：不记点，也不移动基准点。
     fn update_click_paths(&mut self, pos: (usize, usize)) {
+        let size = self.cell_pixel_size as usize;
+        if pos.0 >= self.height * size || pos.1 >= self.width * size {
+            return;
+        }
         if let Some(previous) = self.last_effective_click_pos {
-            let size = self.cell_pixel_size as usize;
             let dy = pos.0 as f64 - previous.0 as f64;
             let dx = pos.1 as f64 - previous.1 as f64;
             self.game_dynamic_params.c_path += dy.hypot(dx) * 16.0 / size as f64;
@@ -979,17 +990,10 @@ impl<T> BaseVideo<T> {
         self.minesweeper_board.use_question = self.use_question;
         self.minesweeper_board.legacy_outside_press =
             is_legacy_outside_press_version(&self.software);
-        let old_ce =
-            self.minesweeper_board.lce + self.minesweeper_board.rce + self.minesweeper_board.dce;
         let a = self.minesweeper_board.step(e, (x, y))?;
         // 游戏进行中实时同步盲扫状态：出现过旗子即转 false，之后不回滚。
         // 文件回放不走 step()，其 nf 仍由 analyse 回填。
         self.nf = Some(self.minesweeper_board.nf);
-        // 在结束结算可能重算状态机之前，记录这一步是否增加了ce。
-        let mut effective_click = self.minesweeper_board.lce
-            + self.minesweeper_board.rce
-            + self.minesweeper_board.dce
-            > old_ce;
         // 获取新的状态
         self.game_board_state = self.minesweeper_board.game_board_state;
         match self.game_board_state {
@@ -1033,16 +1037,14 @@ impl<T> BaseVideo<T> {
                     .as_micros() as u64;
                 self.is_completed = false;
                 // 点一下左键可能直接获胜，但不可能直接失败
-                effective_click = self
-                    .gather_params_after_game(
-                        time_ms,
-                        Some(MouseEvent {
-                            mouse: e.to_string(),
-                            x: pos.1 as u16,
-                            y: pos.0 as u16,
-                        }),
-                    )
-                    .unwrap_or(effective_click);
+                self.gather_params_after_game(
+                    time_ms,
+                    Some(MouseEvent {
+                        mouse: e.to_string(),
+                        x: pos.1 as u16,
+                        y: pos.0 as u16,
+                    }),
+                );
             }
             GameBoardState::Win => {
                 self.end_time = SystemTime::now()
@@ -1055,27 +1057,25 @@ impl<T> BaseVideo<T> {
                     self.start_time = self.end_time.clone();
                     self.game_start_ms = time_ms;
                 }
-                effective_click = self
-                    .gather_params_after_game(
-                        time_ms,
-                        Some(MouseEvent {
-                            mouse: e.to_string(),
-                            x: pos.1 as u16,
-                            y: pos.0 as u16,
-                        }),
-                    )
-                    .unwrap_or(effective_click);
+                self.gather_params_after_game(
+                    time_ms,
+                    Some(MouseEvent {
+                        mouse: e.to_string(),
+                        x: pos.1 as u16,
+                        y: pos.0 as u16,
+                    }),
+                );
             }
         }
-        if effective_click {
+        // 点击事件按下、抬起各记一个点；mv、pf 与 preflag 阶段内的操作不记点，
+        // Ready 状态下的事件已在上面的分支提前返回。
+        if Self::is_click_path_event(e, self.game_board_state) {
             self.update_click_paths(pos);
         }
         // 维护path，挺复杂的
         let mut path = 0.0;
-        if self.game_board_state == GameBoardState::Playing
-            || self.game_board_state == GameBoardState::Win
-            || self.game_board_state == GameBoardState::Loss
-        {
+        // path 只算 Playing 阶段，Win、Loss 一律不计入
+        if self.game_board_state == GameBoardState::Playing {
             // 这个值的初始值是max
             if self.last_in_board_pos == (u16::MAX, u16::MAX) {
                 self.last_in_board_pos = (pos.0 as u16, pos.1 as u16);
@@ -1181,7 +1181,7 @@ impl<T> BaseVideo<T> {
                 // 同步局面状态机，否则后续鼠标事件仍会被当成有效操作处理
                 self.minesweeper_board.game_board_state = GameBoardState::Loss;
                 self.is_completed = false;
-                let _ = self.gather_params_after_game(time_ms, None);
+                self.gather_params_after_game(time_ms, None);
                 Ok(0)
             }
             _ => Err(()),
@@ -1220,12 +1220,12 @@ impl<T> BaseVideo<T> {
             }
         }
     }
-    /// 游戏结束后，计算一批指标。换盘重算时返回最后一次鼠标操作是否增加ce。
+    /// 游戏结束后，计算一批指标。换盘重算时重放全部鼠标事件，点击路径随之重算。
     fn gather_params_after_game(
         &mut self,
         time_ms: u32,
         last_mouse_event: Option<MouseEvent>,
-    ) -> Option<bool>
+    )
     where
         T: std::ops::Index<usize> + BoardSize + std::fmt::Debug + ReplaceBoard,
         T::Output: std::ops::Index<usize, Output = i32>,
@@ -1234,7 +1234,6 @@ impl<T> BaseVideo<T> {
             self.game_board_state == GameBoardState::Loss
                 || self.game_board_state == GameBoardState::Win
         );
-        let mut recomputed_effective_click = None;
         if self.minesweeper_board.board_changed {
             // 此处是解决可猜模式中由于局面更改，扫完后，ce、bbbv_solved等计算不对，需要重来一遍
             self.minesweeper_board.reset();
@@ -1244,27 +1243,23 @@ impl<T> BaseVideo<T> {
                 is_legacy_outside_press_version(&self.software);
             self.reset_click_paths();
             for ide in 0..self.video_action_state_recorder.len() {
-                let mut effective_click_pos = None;
+                let mut click_path_pos = None;
                 if let Some(Event::Mouse(mouse_event)) = &self.video_action_state_recorder[ide].event {
                     let r = mouse_event.y as usize / self.cell_pixel_size as usize;
                     let c = mouse_event.x as usize / self.cell_pixel_size as usize;
-                    let old_ce = self.minesweeper_board.lce
-                        + self.minesweeper_board.rce
-                        + self.minesweeper_board.dce;
                     self.minesweeper_board
                         .step(&mouse_event.mouse, (r, c))
                         .unwrap();
-                    if self.minesweeper_board.lce
-                        + self.minesweeper_board.rce
-                        + self.minesweeper_board.dce
-                        > old_ce
-                    {
-                        effective_click_pos = Some((mouse_event.y as usize, mouse_event.x as usize));
+                    if Self::is_click_path_event(
+                        &mouse_event.mouse,
+                        self.minesweeper_board.game_board_state,
+                    ) {
+                        click_path_pos = Some((mouse_event.y as usize, mouse_event.x as usize));
                     }
                 }
                 if self.minesweeper_board.game_board_state == GameBoardState::Ready {
                     self.reset_click_paths();
-                } else if let Some(pos) = effective_click_pos {
+                } else if let Some(pos) = click_path_pos {
                     self.update_click_paths(pos);
                 }
                 self.video_action_state_recorder[ide].c_path = self.game_dynamic_params.c_path;
@@ -1278,16 +1273,7 @@ impl<T> BaseVideo<T> {
             if let Some(mouse_e) = last_mouse_event {
                 let r = mouse_e.y as usize / self.cell_pixel_size as usize;
                 let c = mouse_e.x as usize / self.cell_pixel_size as usize;
-                let old_ce = self.minesweeper_board.lce
-                    + self.minesweeper_board.rce
-                    + self.minesweeper_board.dce;
                 self.minesweeper_board.step(&mouse_e.mouse, (r, c)).unwrap();
-                recomputed_effective_click = Some(
-                    self.minesweeper_board.lce
-                        + self.minesweeper_board.rce
-                        + self.minesweeper_board.dce
-                        > old_ce,
-                );
             }
         }
         // 点一下左键可能直接获胜，但不可能直接失败
@@ -1319,7 +1305,6 @@ impl<T> BaseVideo<T> {
         self.game_dynamic_params.flag_s = self.minesweeper_board.flag as f64 / t;
         self.game_dynamic_params.cl_s = self.game_dynamic_params.cl as f64 / t;
         self.cal_static_params();
-        recomputed_effective_click
     }
     // 计算除fps、bbbv以外的静态指标。因为bbbv是计算动态指标的基础
     fn cal_static_params(&mut self)

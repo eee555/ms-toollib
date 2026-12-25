@@ -499,11 +499,6 @@ impl BaseVideo<Vec<Vec<i32>>> {
         let bbbv = self.static_params.bbbv as f64;
         self.is_completed = b.game_board_state == GameBoardState::Win;
 
-        // evf以外的录像没有判断是否公正的方法，只能根据是否扫完
-        // avf是唯一在parse解析阶段不能判定是否扫完的录像
-        self.is_official = self.is_completed;
-        self.is_fair = self.is_completed;
-
         self.nf = Some(b.nf);
         self.game_dynamic_params.left = b.left;
         self.game_dynamic_params.left_s = b.left as f64 / rtime;
@@ -1442,6 +1437,9 @@ pub fn valid_time_period(software: &str) -> Result<(String, String), String> {
         // 2012-04-16 发布（https://minesweepergame.com/forum/viewtopic.php?p=1245#p1245）
         // 终点：后继 0.49.5 于 2012-06-01 发布（arbiter_0_49_5.zip，p1326），满一年后失效
         "Arbiter 0.49.4" => Ok(("1334534400".to_string(), "1370044800".to_string())),
+        // 无发布记录链接，据说是 2012-06-01 发布。已知存在此版本录像。
+        // 终点：后继 2013-03-30 发布，满一年后失效。
+        "Arbiter 0.49.5" => Ok(("1338505200".to_string(), "1396137600".to_string())),
         // 2013-03-30 发布（https://minesweepergame.com/forum/viewtopic.php?p=1636#p1636）
         // 终点：后继 0.50.1 于 2013-10-01 发布，满一年后失效
         "Arbiter 0.49.6" => Ok(("1364601600".to_string(), "1412121600".to_string())),

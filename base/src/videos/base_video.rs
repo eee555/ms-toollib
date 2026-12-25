@@ -266,7 +266,7 @@ impl Default for BaseVideo<Vec<Vec<i32>>> {
             use_cursor_pos_lim: false,
             use_auto_replay: false,
             nf: None,
-            translated: true,
+            translated: false,
             mode: 0,
             level: 0,
             cell_pixel_size: 16,
@@ -1989,7 +1989,7 @@ mod tests {
     fn vibiter_video_nonstandard_mode_is_suspect() {
         let mut video = vibiter_video();
         video.mode = 1;
-        assert_eq!(video.is_valid(), 3);
+        assert_eq!(video.is_valid(), 1);
     }
 
     #[test]

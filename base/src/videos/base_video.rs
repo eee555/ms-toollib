@@ -1500,8 +1500,16 @@ pub fn valid_time_period(software: &str) -> Result<(String, String), String> {
         "Vibiter 0.2.0" => Ok(("1797187632".to_string(), "1798070400".to_string())),
         // 2026-12-14 11:24:00 UTC 打包，2026-12-24 00:00:00 UTC 失效
         "Vibiter 0.2.1" => Ok(("1797247440".to_string(), "1798070400".to_string())),
-        // 2026-12-16 18:22:39 UTC 打包
-        "Vibiter 0.2.2" => Ok(("1797445359".to_string(), "4102415999".to_string())),
+        // 2026-12-16 18:22:39 UTC 打包，2027-01-03 00:00:00 UTC 失效（0.3.0 发布两周后）
+        "Vibiter 0.2.2" => Ok(("1797445359".to_string(), "1798934400".to_string())),
+        // 2026-12-20 09:53:03 UTC 打包
+        "Vibiter 0.3.0" => Ok(("1797760383".to_string(), "4102415999".to_string())),
+        // 2026-12-20 12:05:56 UTC 打包
+        "Vibiter 0.3.1" => Ok(("1797768356".to_string(), "4102415999".to_string())),
+        // 2026-12-23 12:55:51 UTC 打包
+        "Vibiter 0.5.0" => Ok(("1798030551".to_string(), "4102415999".to_string())),
+        // 2026-12-25 12:24:56 UTC 打包
+        "Vibiter 0.5.1" => Ok(("1798201496".to_string(), "4102415999".to_string())),
         _ => Err(String::from("Unknown software: ") + software),
     }
 }
@@ -1652,6 +1660,10 @@ impl<T> BaseVideo<T> {
             || self.software == "Vibiter 0.2.0"
             || self.software == "Vibiter 0.2.1"
             || self.software == "Vibiter 0.2.2"
+            || self.software == "Vibiter 0.3.0"
+            || self.software == "Vibiter 0.3.1"
+            || self.software == "Vibiter 0.5.0"
+            || self.software == "Vibiter 0.5.1"
         {
             if self.checksum.iter().all(|&e| e == self.checksum[0]) {
                 // 大概率是使用了测试用的校验和
@@ -1962,8 +1974,25 @@ mod tests {
         );
         assert_eq!(
             valid_time_period("Vibiter 0.2.2").unwrap(),
-            ("1797445359".to_string(), "4102415999".to_string())
+            ("1797445359".to_string(), "1798934400".to_string())
         );
+        assert_eq!(
+            valid_time_period("Vibiter 0.3.0").unwrap(),
+            ("1797760383".to_string(), "4102415999".to_string())
+        );
+        assert_eq!(
+            valid_time_period("Vibiter 0.3.1").unwrap(),
+            ("1797768356".to_string(), "4102415999".to_string())
+        );
+        assert_eq!(
+            valid_time_period("Vibiter 0.5.0").unwrap(),
+            ("1798030551".to_string(), "4102415999".to_string())
+        );
+        assert_eq!(
+            valid_time_period("Vibiter 0.5.1").unwrap(),
+            ("1798201496".to_string(), "4102415999".to_string())
+        );
+        assert!(valid_time_period("Vibiter 0.4.0").is_err());
     }
 
     #[test]
@@ -1993,9 +2022,37 @@ mod tests {
     }
 
     #[test]
+    fn vibiter_new_versions_reach_is_valid_checks() {
+        let baseline = vibiter_video().is_valid();
+        assert_ne!(baseline, 1);
+        for (version, start) in [
+            ("Vibiter 0.3.0", 1797760383),
+            ("Vibiter 0.3.1", 1797768356),
+            ("Vibiter 0.5.0", 1798030551),
+            ("Vibiter 0.5.1", 1798201496),
+        ] {
+            let mut video = vibiter_video();
+            video.software = version.to_string();
+            video.start_time = start * 1_000_000;
+            assert_eq!(
+                video.is_valid(),
+                baseline,
+                "{version} should pass software/period/checksum/fair/mode checks"
+            );
+        }
+    }
+
+    #[test]
     fn unlisted_vibiter_version_fails_is_valid() {
         let mut video = vibiter_video();
         video.software = "Vibiter development".to_string();
+        assert_eq!(video.is_valid(), 1);
+    }
+
+    #[test]
+    fn vibiter_040_fails_is_valid() {
+        let mut video = vibiter_video();
+        video.software = "Vibiter 0.4.0".to_string();
         assert_eq!(video.is_valid(), 1);
     }
 }

@@ -1,8 +1,96 @@
 use crate::PyGameBoard;
-use ms_toollib_original::videos::base_video::NewBaseVideo2;
-use ms_toollib_original::videos::types::KeyDynamicParams;
+use ms_toollib_original::videos::base_video::{BaseVideo, NewBaseVideo2};
+use ms_toollib_original::videos::types::{Event, KeyDynamicParams};
+use ms_toollib_original::MouseState;
 use ms_toollib_original::*;
 use pyo3::{IntoPyObjectExt, prelude::*};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+/// 列式导出鼠标事件。include_mv=false 对应 click_events()，true 对应 mouse_events()。
+pub fn collect_mouse_events<T>(
+    core: &BaseVideo<T>,
+    include_mv: bool,
+) -> (
+    Vec<f64>,
+    Vec<String>,
+    Vec<u16>,
+    Vec<u16>,
+    Vec<u8>,
+    Vec<usize>,
+) {
+    let mut times = Vec::new();
+    let mut mouses = Vec::new();
+    let mut xs = Vec::new();
+    let mut ys = Vec::new();
+    let mut useful_levels = Vec::new();
+    let mut mouse_states = Vec::new();
+    for e in &core.video_action_state_recorder {
+        if let Some(Event::Mouse(m)) = &e.event {
+            if !include_mv && m.mouse == "mv" {
+                continue;
+            }
+            times.push(e.time);
+            mouses.push(m.mouse.clone());
+            xs.push(m.x);
+            ys.push(m.y);
+            useful_levels.push(e.useful_level);
+            mouse_states.push(mouse_state_code(&e.mouse_state));
+        }
+    }
+    (times, mouses, xs, ys, useful_levels, mouse_states)
+}
+
+pub fn mouse_state_code(s: &MouseState) -> usize {
+    match s {
+        MouseState::UpUp => 1,
+        MouseState::UpDown => 2,
+        MouseState::UpDownNotFlag => 3,
+        MouseState::DownUp => 4,
+        MouseState::Chording => 5,
+        MouseState::ChordingNotFlag => 6,
+        MouseState::DownUpAfterChording => 7,
+        MouseState::Undefined => 8,
+    }
+}
+
+/// 与 click_events() 严格对齐的点击前后局面下标。
+pub fn collect_click_board_mapping<T>(core: &BaseVideo<T>) -> (Vec<usize>, Vec<usize>) {
+    let mut ptr_to_idx: HashMap<usize, usize> = HashMap::new();
+    for (i, b) in core.game_board_stream().iter().enumerate() {
+        ptr_to_idx.insert(Rc::as_ptr(b) as *const () as usize, i);
+    }
+    let mut prior = Vec::new();
+    let mut next = Vec::new();
+    for e in &core.video_action_state_recorder {
+        if let Some(Event::Mouse(m)) = &e.event {
+            if m.mouse == "mv" {
+                continue;
+            }
+            let p = e
+                .prior_game_board
+                .as_ref()
+                .and_then(|b| ptr_to_idx.get(&(Rc::as_ptr(b) as *const () as usize)).copied())
+                .unwrap_or(0);
+            let n = e
+                .next_game_board
+                .as_ref()
+                .and_then(|b| ptr_to_idx.get(&(Rc::as_ptr(b) as *const () as usize)).copied())
+                .unwrap_or(0);
+            prior.push(p);
+            next.push(n);
+        }
+    }
+    (prior, next)
+}
+
+/// 局面流的六字段轻量投影，不缓存。
+pub fn collect_game_board_stream<T>(core: &BaseVideo<T>) -> Vec<PyGameBoard> {
+    core.game_board_stream()
+        .iter()
+        .map(|b| PyGameBoard { core: b.borrow().project() })
+        .collect()
+}
 
 #[pyclass(name = "LivePluckSnapshot")]
 pub struct PyLivePluckSnapshot {
@@ -834,15 +922,26 @@ impl PyBaseVideo {
             .map(|x| PyVideoActionStateRecorder { core: x.clone() })
             .collect())
     }
-    // #[getter]
-    // fn get_game_board_stream(&self) -> PyResult<Vec<PyGameBoard>> {
-    //     Ok(self
-    //         .core
-    //         .game_board_stream
-    //         .iter()
-    //         .map(|x| PyGameBoard { core: x.clone() })
-    //         .collect())
-    // }
+    /// 列式返回不含 mv 的鼠标按键事件：time、mouse、x、y、useful_level、mouse_state。
+    pub fn click_events(
+        &self,
+    ) -> (Vec<f64>, Vec<String>, Vec<u16>, Vec<u16>, Vec<u8>, Vec<usize>) {
+        collect_mouse_events(&self.core, false)
+    }
+    /// 列式返回全部 Event::Mouse（含 mv 与 l/r/m 半事件）：time、mouse、x、y、useful_level、mouse_state。
+    pub fn mouse_events(
+        &self,
+    ) -> (Vec<f64>, Vec<String>, Vec<u16>, Vec<u16>, Vec<u8>, Vec<usize>) {
+        collect_mouse_events(&self.core, true)
+    }
+    /// 与 click_events() 严格对齐：每条点击执行前、执行后的局面在 game_board_stream 中的下标。
+    pub fn click_board_mapping(&self) -> (Vec<usize>, Vec<usize>) {
+        collect_click_board_mapping(&self.core)
+    }
+    #[getter]
+    fn get_game_board_stream(&self) -> PyResult<Vec<PyGameBoard>> {
+        Ok(collect_game_board_stream(&self.core))
+    }
     #[getter]
     pub fn get_current_event_id(&self) -> PyResult<usize> {
         Ok(self.core.current_event_id)

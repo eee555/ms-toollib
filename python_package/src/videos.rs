@@ -1,3 +1,6 @@
+use crate::base_video::{
+    collect_click_board_mapping, collect_game_board_stream, collect_mouse_events,
+};
 use crate::{PyGameBoard, PyVideoActionStateRecorder};
 use ms_toollib_original;
 use ms_toollib_original::videos::base_video::{ValidityReport};
@@ -423,16 +426,26 @@ macro_rules! generate_video {
                     .map(|x| PyVideoActionStateRecorder { core: x.clone() })
                     .collect())
             }
-            // #[getter]
-            // fn get_game_board_stream(&self) -> PyResult<Vec<PyGameBoard>> {
-            //     Ok(self
-            //         .core
-            //         .data
-            //         .game_board_stream
-            //         .iter()
-            //         .map(|x| PyGameBoard { core: x.clone() })
-            //         .collect())
-            // }
+            /// 列式返回不含 mv 的鼠标按键事件：time、mouse、x、y、useful_level、mouse_state。
+            pub fn click_events(
+                &self,
+            ) -> (Vec<f64>, Vec<String>, Vec<u16>, Vec<u16>, Vec<u8>, Vec<usize>) {
+                collect_mouse_events(&self.core.data, false)
+            }
+            /// 列式返回全部 Event::Mouse（含 mv 与 l/r/m 半事件）：time、mouse、x、y、useful_level、mouse_state。
+            pub fn mouse_events(
+                &self,
+            ) -> (Vec<f64>, Vec<String>, Vec<u16>, Vec<u16>, Vec<u8>, Vec<usize>) {
+                collect_mouse_events(&self.core.data, true)
+            }
+            /// 与 click_events() 严格对齐：每条点击执行前、执行后的局面在 game_board_stream 中的下标。
+            pub fn click_board_mapping(&self) -> (Vec<usize>, Vec<usize>) {
+                collect_click_board_mapping(&self.core.data)
+            }
+            #[getter]
+            fn get_game_board_stream(&self) -> PyResult<Vec<PyGameBoard>> {
+                Ok(collect_game_board_stream(&self.core.data))
+            }
             #[getter]
             pub fn get_current_event_id(&self) -> PyResult<usize> {
                 Ok(self.core.data.current_event_id)

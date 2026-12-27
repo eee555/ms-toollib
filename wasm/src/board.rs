@@ -1,12 +1,101 @@
 // use crate::board;
 use crate::transfor::{js_value_to_vec_vec, vec_vec_to_js_value};
 use crate::validity_report::ValidityReport;
-use js_sys::Array;
+use js_sys::{Array, Object, Reflect};
 use ms;
-use ms::videos::base_video::NewBaseVideo2;
+use ms::videos::base_video::{BaseVideo as CoreBaseVideo, NewBaseVideo2};
+use ms::videos::types::Event as CoreEvent;
 use ms::videos::NewSomeVideo2;
+use std::collections::HashMap;
+use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsValue;
+
+fn mouse_state_code(s: &ms::MouseState) -> usize {
+    match s {
+        ms::MouseState::UpUp => 1,
+        ms::MouseState::UpDown => 2,
+        ms::MouseState::UpDownNotFlag => 3,
+        ms::MouseState::DownUp => 4,
+        ms::MouseState::Chording => 5,
+        ms::MouseState::ChordingNotFlag => 6,
+        ms::MouseState::DownUpAfterChording => 7,
+        ms::MouseState::Undefined => 8,
+    }
+}
+
+/// 列式导出鼠标事件。include_mv=false 对应 click_events()，true 对应 mouse_events()。
+fn collect_mouse_events(core: &CoreBaseVideo<Vec<Vec<i32>>>, include_mv: bool) -> JsValue {
+    let times = Array::new();
+    let mouses = Array::new();
+    let xs = Array::new();
+    let ys = Array::new();
+    let useful_levels = Array::new();
+    let mouse_states = Array::new();
+    for e in &core.video_action_state_recorder {
+        if let Some(CoreEvent::Mouse(m)) = &e.event {
+            if !include_mv && m.mouse == "mv" {
+                continue;
+            }
+            times.push(&JsValue::from_f64(e.time));
+            mouses.push(&JsValue::from_str(&m.mouse));
+            xs.push(&JsValue::from_f64(m.x as f64));
+            ys.push(&JsValue::from_f64(m.y as f64));
+            useful_levels.push(&JsValue::from_f64(e.useful_level as f64));
+            mouse_states.push(&JsValue::from_f64(mouse_state_code(&e.mouse_state) as f64));
+        }
+    }
+    let obj = Object::new();
+    Reflect::set(&obj, &JsValue::from_str("time"), &times).unwrap();
+    Reflect::set(&obj, &JsValue::from_str("mouse"), &mouses).unwrap();
+    Reflect::set(&obj, &JsValue::from_str("x"), &xs).unwrap();
+    Reflect::set(&obj, &JsValue::from_str("y"), &ys).unwrap();
+    Reflect::set(&obj, &JsValue::from_str("useful_level"), &useful_levels).unwrap();
+    Reflect::set(&obj, &JsValue::from_str("mouse_state"), &mouse_states).unwrap();
+    obj.into()
+}
+
+/// 与 click_events() 严格对齐的点击前后局面下标。
+fn collect_click_board_mapping(core: &CoreBaseVideo<Vec<Vec<i32>>>) -> JsValue {
+    let mut ptr_to_idx: HashMap<usize, usize> = HashMap::new();
+    for (i, b) in core.game_board_stream().iter().enumerate() {
+        ptr_to_idx.insert(Rc::as_ptr(b) as *const () as usize, i);
+    }
+    let prior = Array::new();
+    let next = Array::new();
+    for e in &core.video_action_state_recorder {
+        if let Some(CoreEvent::Mouse(m)) = &e.event {
+            if m.mouse == "mv" {
+                continue;
+            }
+            let p = e
+                .prior_game_board
+                .as_ref()
+                .and_then(|b| ptr_to_idx.get(&(Rc::as_ptr(b) as *const () as usize)).copied())
+                .unwrap_or(0);
+            let n = e
+                .next_game_board
+                .as_ref()
+                .and_then(|b| ptr_to_idx.get(&(Rc::as_ptr(b) as *const () as usize)).copied())
+                .unwrap_or(0);
+            prior.push(&JsValue::from_f64(p as f64));
+            next.push(&JsValue::from_f64(n as f64));
+        }
+    }
+    let obj = Object::new();
+    Reflect::set(&obj, &JsValue::from_str("prior"), &prior).unwrap();
+    Reflect::set(&obj, &JsValue::from_str("next"), &next).unwrap();
+    obj.into()
+}
+
+/// 局面流的六字段轻量投影，不缓存。
+fn collect_game_board_stream(core: &CoreBaseVideo<Vec<Vec<i32>>>) -> JsValue {
+    let array = Array::new();
+    for b in core.game_board_stream() {
+        array.push(&JsValue::from(GameBoard { core: b.borrow().project() }));
+    }
+    array.into()
+}
 
 #[wasm_bindgen]
 pub struct Board {
@@ -925,15 +1014,22 @@ macro_rules! generate_video {
                     }
                     array.into()
                 }
-                // #[wasm_bindgen(getter = game_board_stream)]
-                // pub fn get_game_board_stream(&self) -> JsValue {
-                //     let array = Array::new();
-                //     for i in self.core.data.game_board_stream.clone(){
-                //         let v = GameBoard { core: i };
-                //         array.push(&JsValue::from(v));
-                //     }
-                //     array.into()
-                // }
+                /// 列式返回不含 mv 的鼠标按键事件：time、mouse、x、y、useful_level、mouse_state。
+                pub fn click_events(&self) -> JsValue {
+                    collect_mouse_events(&self.core.data, false)
+                }
+                /// 列式返回全部 Event::Mouse（含 mv 与 l/r/m 半事件）：time、mouse、x、y、useful_level、mouse_state。
+                pub fn mouse_events(&self) -> JsValue {
+                    collect_mouse_events(&self.core.data, true)
+                }
+                /// 与 click_events() 严格对齐：每条点击执行前、执行后的局面在 game_board_stream 中的下标。
+                pub fn click_board_mapping(&self) -> JsValue {
+                    collect_click_board_mapping(&self.core.data)
+                }
+                #[wasm_bindgen(getter = game_board_stream)]
+                pub fn get_game_board_stream(&self) -> JsValue {
+                    collect_game_board_stream(&self.core.data)
+                }
                 #[wasm_bindgen(getter = current_event_id)]
                 pub fn get_current_event_id(&self) -> usize {
                     self.core.data.current_event_id
@@ -1350,6 +1446,22 @@ impl BaseVideo {
             array.push(&JsValue::from(v));
         }
         array.into()
+    }
+    /// 列式返回不含 mv 的鼠标按键事件：time、mouse、x、y、useful_level、mouse_state。
+    pub fn click_events(&self) -> JsValue {
+        collect_mouse_events(&self.core, false)
+    }
+    /// 列式返回全部 Event::Mouse（含 mv 与 l/r/m 半事件）：time、mouse、x、y、useful_level、mouse_state。
+    pub fn mouse_events(&self) -> JsValue {
+        collect_mouse_events(&self.core, true)
+    }
+    /// 与 click_events() 严格对齐：每条点击执行前、执行后的局面在 game_board_stream 中的下标。
+    pub fn click_board_mapping(&self) -> JsValue {
+        collect_click_board_mapping(&self.core)
+    }
+    #[wasm_bindgen(getter = game_board_stream)]
+    pub fn get_game_board_stream(&self) -> JsValue {
+        collect_game_board_stream(&self.core)
     }
     #[wasm_bindgen(getter = current_event_id)]
     pub fn get_current_event_id(&self) -> usize {

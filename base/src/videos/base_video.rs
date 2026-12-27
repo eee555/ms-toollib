@@ -702,6 +702,11 @@ impl NewBaseVideo2<Vec<Vec<i32>>, u8> for BaseVideo<SafeBoard> {
 }
 
 impl<T> BaseVideo<T> {
+    /// 局面流快照序列：第 0 项为初始全未知局面，之后每出现一次 useful_level >= 1 的操作追加一项。
+    pub fn game_board_stream(&self) -> &[std::rc::Rc<std::cell::RefCell<crate::GameBoard>>] {
+        &self.game_board_stream
+    }
+
     fn reset_click_paths(&mut self) {
         self.last_effective_click_pos = None;
         self.game_dynamic_params.c_path = 0.0;

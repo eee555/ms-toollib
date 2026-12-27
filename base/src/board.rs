@@ -52,6 +52,23 @@ impl GameBoard {
             enum_not_mine: vec![],
         }
     }
+    /// 只保留对外可见的六个字段（game_board、poss、basic_not_mine、basic_is_mine、
+    /// enum_not_mine、enum_is_mine），不复制 game_board_marked 等内部缓存。
+    /// 标记为已计算，避免 getter 对投影副本做惰性计算：未调用 analyse_for_features 时
+    /// poss 与判雷列表保持空值，调用后直接返回已缓存的分析结果。
+    pub fn project(&self) -> GameBoard {
+        GameBoard {
+            game_board: self.game_board.clone(),
+            poss: self.poss.clone(),
+            basic_not_mine: self.basic_not_mine.clone(),
+            basic_is_mine: self.basic_is_mine.clone(),
+            enum_not_mine: self.enum_not_mine.clone(),
+            enum_is_mine: self.enum_is_mine.clone(),
+            has_poss: true,
+            is_marked: true,
+            ..GameBoard::new(self.mine_num)
+        }
+    }
     pub fn set_game_board(&mut self, board: &Vec<Vec<i32>>) {
         let mut game_board_marked = board.clone();
         for i in 0..game_board_marked.len() {

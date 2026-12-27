@@ -501,6 +501,12 @@ impl BaseVideo<Vec<Vec<i32>>> {
         let rtime = self.game_dynamic_params.rtime;
         let bbbv = self.static_params.bbbv as f64;
         self.is_completed = b.game_board_state == GameBoardState::Win;
+        // AVF 不含是否扫完标记，parse 阶段无法确定完成度，故在 analyse 推演出完成度后按 is_completed 回填。
+        // is_fair和is_official退化成is_completed
+        if self.software.starts_with("Arbiter") && !self.translated {
+            self.is_fair = self.is_completed;
+            self.is_official = self.is_completed;
+        }
 
         self.nf = Some(b.nf);
         self.game_dynamic_params.left = b.left;

@@ -1,31 +1,11 @@
 use crate::GameStateEvent;
 use crate::utils::cal_board_numbers;
-use crate::videos::base_video::{BaseVideo, NewBaseVideo};
+use crate::videos::base_video::{is_nf_bit_untrusted_software, BaseVideo, NewBaseVideo};
 use crate::videos::byte_reader::ByteReader;
 use crate::videos::types::{ErrReadVideoReason, Event, MouseEvent, VideoActionStateRecorder};
 #[cfg(any(feature = "py", feature = "rs"))]
 use crate::videos::NewSomeVideo;
 use crate::videos::NewSomeVideo2;
-
-/// 判断元扫雷该版本的 EVF 头部 NF 位是否不可信。
-///
-/// 这批版本把 NF 位写成 `rce == 0`，无法区分“真盲扫”和“只标过错误旗子”，
-/// 因此解析阶段不能据此判定。仅按 `software` 精确匹配元扫雷版本；其它软件
-/// （包括第三方原生录制的 EVF v3/v4）的 NF 位仍按头部读取。
-fn is_nf_bit_untrusted(software: &str) -> bool {
-    matches!(
-        software,
-        "元3.1.9"
-            | "元3.1.11"
-            | "元3.2.0"
-            | "元3.2.1"
-            | "元3.2.2"
-            | "元3.3.1"
-            | "元3.3.2"
-            | "元3.3.3"
-            | "元3.3.4"
-    )
-}
 
 /// evf录像解析器。  
 /// - 功能：解析evf格式的录像(唯一的计算机易读、开源的录像格式)，有详细分析录像的方法。  
@@ -399,7 +379,7 @@ impl EvfVideo {
 
         self.data.software = self.data.get_utf8_c_string('\0')?;
         self.data.translated = !self.data.software.starts_with("元");
-        self.data.nf = if is_nf_bit_untrusted(&self.data.software) {
+        self.data.nf = if is_nf_bit_untrusted_software(&self.data.software) {
             None
         } else {
             Some(nf_bit)
@@ -536,7 +516,7 @@ impl EvfVideo {
         self.data.start_time = self.data.get_u64()?;
         self.data.end_time = self.data.get_u64()?;
         self.data.software = self.data.get_utf8_c_string('\0')?;
-        self.data.nf = if is_nf_bit_untrusted(&self.data.software) {
+        self.data.nf = if is_nf_bit_untrusted_software(&self.data.software) {
             None
         } else {
             Some(nf_bit)

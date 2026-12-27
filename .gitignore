@@ -39,3 +39,4 @@ test_files/temp.avf
 # Benchmark outputs
 /bench_results/
 *.exe
+/.wb_backup

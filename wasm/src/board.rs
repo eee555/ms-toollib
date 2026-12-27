@@ -1,5 +1,6 @@
 // use crate::board;
 use crate::transfor::{js_value_to_vec_vec, vec_vec_to_js_value};
+use crate::validity_report::ValidityReport;
 use js_sys::Array;
 use ms;
 use ms::videos::base_video::NewBaseVideo2;
@@ -1001,6 +1002,11 @@ macro_rules! generate_video {
                 pub fn is_valid(&self) -> u8 {
                     self.core.data.is_valid()
                 }
+                /// `is_valid()` 的原因明细版本：返回 ValidityReport 对象，
+                /// 含 verdict（与 `is_valid()` 恒一致）、首要原因与全部命中原因。
+                pub fn is_valid_report(&self) -> ValidityReport {
+                    ValidityReport::from_core(self.core.data.is_valid_report())
+                }
             }
         )*
 
@@ -1045,6 +1051,10 @@ impl BaseVideo {
     }
     pub fn is_valid(&self) -> u8 {
         self.core.is_valid()
+    }
+    /// `is_valid()` 的原因明细版本：返回 ValidityReport 对象。
+    pub fn is_valid_report(&self) -> ValidityReport {
+        ValidityReport::from_core(self.core.is_valid_report())
     }
     // ---------- getters ----------
     #[wasm_bindgen(getter = raw_data)]

@@ -1,8 +1,65 @@
 use crate::{PyGameBoard, PyVideoActionStateRecorder};
 use ms_toollib_original;
+use ms_toollib_original::videos::base_video::{ValidityReport};
 use ms_toollib_original::videos::{NewSomeVideo, NewSomeVideo2};
 use ms_toollib_original::{GameBoardState, MouseState};
 use pyo3::prelude::*;
+
+/// 录像审核的详细判定结果，由各录像类的 `is_valid_report()` 返回。
+/// - `get_verdict()`：结论整数码，与 `is_valid()` 的返回值恒一致（0=通过、1=不通过、3=可疑）。
+/// - `get_reason()` / `get_reason_code()`：首要原因（按 `is_valid()` 原短路顺序的第一个命中）。
+/// - `get_details()`：全部命中原因的名称列表，按检查顺序排列，供人工复核。
+#[pyclass(name = "ValidityReport", unsendable)]
+pub struct PyValidityReport {
+    pub core: ValidityReport,
+}
+
+#[pymethods]
+impl PyValidityReport {
+    /// 结论整数码：0=通过、1=不通过、3=可疑（需人工复核）。与 `is_valid()` 恒一致。
+    #[getter]
+    pub fn get_verdict(&self) -> u8 {
+        self.core.verdict.as_u8()
+    }
+    /// 首要原因的名称；全部通过时为 None。
+    #[getter]
+    pub fn get_reason(&self) -> Option<String> {
+        self.core.reason.as_ref().map(|r| r.name().to_string())
+    }
+    /// 首要原因的整数码；全部通过时为 None。
+    #[getter]
+    pub fn get_reason_code(&self) -> Option<u8> {
+        self.core.reason.as_ref().map(|r| r.code())
+    }
+    /// 全部命中原因的名称列表，按检查顺序（优先级）排列。
+    #[getter]
+    pub fn get_details(&self) -> Vec<String> {
+        self.core
+            .details
+            .iter()
+            .map(|r| r.name().to_string())
+            .collect()
+    }
+    fn __repr__(&self) -> String {
+        let reason = match &self.core.reason {
+            Some(r) => r.name().to_string(),
+            None => "None".to_string(),
+        };
+        let details = self
+            .core
+            .details
+            .iter()
+            .map(|r| r.name().to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "ValidityReport(verdict={}, reason={}, details=[{}])",
+            self.core.verdict.as_u8(),
+            reason,
+            details
+        )
+    }
+}
 
 // 定义宏，生成所有类型录像的子类
 macro_rules! generate_video {
@@ -437,6 +494,13 @@ macro_rules! generate_video {
             }
             pub fn is_valid(&self) -> PyResult<u8> {
                 Ok(self.core.data.is_valid())
+            }
+            /// `is_valid()` 的原因明细版本：返回 ValidityReport 对象，
+            /// 含 verdict（与 `is_valid()` 恒一致）、首要原因与全部命中原因。
+            pub fn is_valid_report(&self) -> PyValidityReport {
+                PyValidityReport {
+                    core: self.core.data.is_valid_report(),
+                }
             }
             #[setter]
             pub fn set_video_playing_pix_size(&mut self, pix_size: u8) {

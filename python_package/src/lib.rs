@@ -36,7 +36,7 @@ pub use base_video::{
 // pub use rmv_video::PyRmvVideo;
 
 mod videos;
-pub use videos::{AvfVideo, EvfVideo, MvfVideo, RmvVideo};
+pub use videos::{AvfVideo, EvfVideo, MvfVideo, PyValidityReport, RmvVideo};
 
 mod evfs;
 pub use evfs::{PyEvfs, PyEvfsCell};
@@ -975,6 +975,7 @@ fn ms_toollib(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PySafeBoard>()?;
     m.add_class::<PySafeBoardRow>()?;
     m.add_class::<PyVideoActionStateRecorder>()?;
+    m.add_class::<PyValidityReport>()?;
     m.add_class::<PyKeyDynamicParams>()?;
     m.add_class::<PyEvfs>()?;
     m.add_class::<PyEvfsCell>()?;

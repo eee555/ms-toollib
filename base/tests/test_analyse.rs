@@ -2259,3 +2259,82 @@ fn temp_rmv_video_works() {
     println!("right: {:?}", video.data.get_right());
     println!("double: {:?}", video.data.get_double());
 }
+
+// is_valid_report 与旧 is_valid 在全部样本上的恒等性：
+// verdict 由首个命中原因决定，必须与旧短路返回值一致；reason 与 verdict 的取值也要自洽。
+#[test]
+fn is_valid_report_matches_is_valid_on_samples() {
+    let mut checked = 0usize;
+    for dir in ["../test_files", "tests/assets"] {
+        let entries = match std::fs::read_dir(dir) {
+            Ok(e) => e,
+            Err(_) => continue,
+        };
+        let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+        paths.sort();
+        for path in paths {
+            let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+            let Some(path_str) = path.to_str() else {
+                continue;
+            };
+            macro_rules! check {
+                ($ty:ident) => {{
+                    let mut v = $ty::new(path_str);
+                    if v.parse().is_err() || !v.data.can_analyse {
+                        continue;
+                    }
+                    v.data.analyse();
+                    let report = v.data.is_valid_report();
+                    assert_eq!(
+                        report.verdict.as_u8(),
+                        v.data.is_valid(),
+                        "样本 {} 上 is_valid 与 is_valid_report 不一致",
+                        path_str
+                    );
+                    match report.verdict.as_u8() {
+                        0 => assert!(report.reason.is_none(), "{} 通过但 reason 有值", path_str),
+                        _ => assert!(report.reason.is_some(), "{} 不通过但 reason 为空", path_str),
+                    }
+                    assert!(
+                        report.details.len() >= report.reason.is_some() as usize,
+                        "{} 的 details 应包含首要原因",
+                        path_str
+                    );
+                    checked += 1;
+                }};
+            }
+            match ext {
+                "avf" => check!(AvfVideo),
+                "rmv" => check!(RmvVideo),
+                "mvf" => check!(MvfVideo),
+                "evf" => check!(EvfVideo),
+                _ => {}
+            }
+        }
+    }
+    // 仓库样本至少应覆盖三种格式共 10 个文件，避免目录挪空后测试静默通过
+    assert!(checked >= 10, "样本覆盖数不足：{}", checked);
+    println!("is_valid_report 恒等性检查覆盖 {} 个样本", checked);
+}
+
+// 原生（非转码）录像的 report 中不允许出现 Translated，固化 1.6.8 修复过的坑
+#[test]
+fn native_avf_rmv_mvf_report_has_no_translated() {
+    let mut avf = AvfVideo::new("../test_files/1090-Time-FL-30x16-32.950-102-3.192-20090929.avf");
+    avf.parse().unwrap();
+    avf.data.analyse();
+    let report = avf.data.is_valid_report();
+    assert!(!report.details.contains(&ms_toollib::videos::ValidityReason::Translated));
+
+    let mut rmv = RmvVideo::new("../test_files/3819-Time-1616-NF-9469-32-20151031.rmv");
+    rmv.parse().unwrap();
+    rmv.data.analyse();
+    let report = rmv.data.is_valid_report();
+    assert!(!report.details.contains(&ms_toollib::videos::ValidityReason::Translated));
+
+    let mut mvf = MvfVideo::new("../test_files/Zhang Shen Jia_Exp_38.82(3bv122).mvf");
+    mvf.parse().unwrap();
+    mvf.data.analyse();
+    let report = mvf.data.is_valid_report();
+    assert!(!report.details.contains(&ms_toollib::videos::ValidityReason::Translated));
+}

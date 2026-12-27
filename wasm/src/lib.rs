@@ -43,6 +43,8 @@ use js_sys::Array;
 use wasm_bindgen::prelude::*;
 mod board;
 // use board::{MinesweeperBoard,AvfVideo};
+mod validity_report;
+pub use validity_report::ValidityReport;
 mod transfor;
 use transfor::{js_value_to_vec_vec, vec_vec_to_js_value};
 

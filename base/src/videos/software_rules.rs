@@ -336,10 +336,42 @@ pub const SOFTWARE_RULES: &[SoftwareRule] = &[
         legacy_outside_press: false,
         nf_bit_untrusted: false,
     },
-    // 2026-12-16 18:22:39 UTC 打包
+    // 2026-12-16 18:22:39 UTC 打包，2027-01-03 00:00:00 UTC 失效（0.3.0 发布两周后）
     SoftwareRule {
         software: "Vibiter 0.2.2",
-        period: (1797445359, 4102415999),
+        period: (1797445359, 1798934400),
+        allowed_modes: &[0],
+        legacy_outside_press: false,
+        nf_bit_untrusted: false,
+    },
+    // 2026-12-20 09:53:03 UTC 打包
+    SoftwareRule {
+        software: "Vibiter 0.3.0",
+        period: (1797760383, 4102415999),
+        allowed_modes: &[0],
+        legacy_outside_press: false,
+        nf_bit_untrusted: false,
+    },
+    // 2026-12-20 12:05:56 UTC 打包
+    SoftwareRule {
+        software: "Vibiter 0.3.1",
+        period: (1797768356, 4102415999),
+        allowed_modes: &[0],
+        legacy_outside_press: false,
+        nf_bit_untrusted: false,
+    },
+    // 2026-12-23 12:55:51 UTC 打包
+    SoftwareRule {
+        software: "Vibiter 0.5.0",
+        period: (1798030551, 4102415999),
+        allowed_modes: &[0],
+        legacy_outside_press: false,
+        nf_bit_untrusted: false,
+    },
+    // 2026-12-25 12:24:56 UTC 打包
+    SoftwareRule {
+        software: "Vibiter 0.5.1",
+        period: (1798201496, 4102415999),
         allowed_modes: &[0],
         legacy_outside_press: false,
         nf_bit_untrusted: false,

@@ -150,6 +150,10 @@ impl<T> BaseVideo<T> {
             || self.software == "Vibiter 0.2.0"
             || self.software == "Vibiter 0.2.1"
             || self.software == "Vibiter 0.2.2"
+            || self.software == "Vibiter 0.3.0"
+            || self.software == "Vibiter 0.3.1"
+            || self.software == "Vibiter 0.5.0"
+            || self.software == "Vibiter 0.5.1"
         {
             if self.checksum.iter().all(|&e| e == self.checksum[0]) {
                 // 大概率是使用了测试用的校验和
@@ -700,7 +704,7 @@ mod tests {
         );
         assert_eq!(
             valid_time_period("Vibiter 0.2.2").unwrap(),
-            ("1797445359".to_string(), "4102415999".to_string())
+            ("1797445359".to_string(), "1798934400".to_string())
         );
     }
 
@@ -854,6 +858,10 @@ mod tests {
             || software == "Vibiter 0.2.0"
             || software == "Vibiter 0.2.1"
             || software == "Vibiter 0.2.2"
+            || software == "Vibiter 0.3.0"
+            || software == "Vibiter 0.3.1"
+            || software == "Vibiter 0.5.0"
+            || software == "Vibiter 0.5.1"
         {
             &[0]
         } else if software.starts_with("元3.1.9") {

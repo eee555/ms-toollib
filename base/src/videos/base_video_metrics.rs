@@ -1,4 +1,5 @@
 use crate::miscellaneous::s_to_ms;
+use crate::safe_board::BoardSize;
 use crate::videos::{is_legacy_outside_press_version, BaseVideo, Event};
 use crate::{GameBoardState, KeyDynamicParams, MouseState};
 use web_time::Instant;
@@ -15,6 +16,56 @@ impl<T> BaseVideo<T> {
         }
         self.cell_pixel_size = pix_size;
         Ok(0)
+    }
+    /// 播放结束后把当前回放帧中所有实际是雷的格子画成露出的雷（board 上 -1 对应位置 -> 16）。
+    /// 只能在 Display 状态调用。
+    pub fn draw_all_mines(&mut self)
+    where
+        T: std::ops::Index<usize> + BoardSize,
+        T::Output: std::ops::Index<usize, Output = i32>,
+    {
+        if self.game_board_state != GameBoardState::Display {
+            return;
+        }
+        if let Some(board) = self
+            .video_action_state_recorder
+            .get(self.current_event_id)
+            .and_then(|svi| svi.next_game_board.as_ref())
+        {
+            let mut game_board = board.borrow_mut();
+            for i in 0..self.height {
+                for j in 0..self.width {
+                    if self.board[i][j] == -1 && game_board.game_board[i][j] == 10 {
+                        game_board.game_board[i][j] = 16;
+                    }
+                }
+            }
+        }
+    }
+    /// 播放结束后把当前回放帧中所有实际是雷的格子标成旗子（board 上 -1 对应位置 -> 11）。
+    /// 只能在 Display 状态调用；是否调用由元扫雷按「结束后标雷」设置决定。
+    pub fn flag_all_mines(&mut self)
+    where
+        T: std::ops::Index<usize> + BoardSize,
+        T::Output: std::ops::Index<usize, Output = i32>,
+    {
+        if self.game_board_state != GameBoardState::Display {
+            return;
+        }
+        if let Some(board) = self
+            .video_action_state_recorder
+            .get(self.current_event_id)
+            .and_then(|svi| svi.next_game_board.as_ref())
+        {
+            let mut game_board = board.borrow_mut();
+            for i in 0..self.height {
+                for j in 0..self.width {
+                    if self.board[i][j] == -1 && game_board.game_board[i][j] == 10 {
+                        game_board.game_board[i][j] = 11;
+                    }
+                }
+            }
+        }
     }
     /// 获取当前录像时刻的后验的游戏局面
     pub fn get_game_board(&self) -> Vec<Vec<i32>> {

@@ -454,6 +454,12 @@ macro_rules! generate_video {
             pub fn set_current_event_id(&mut self, id: usize) {
                 self.core.data.current_event_id = id
             }
+            pub fn draw_all_mines(&mut self) {
+                self.core.data.draw_all_mines();
+            }
+            pub fn flag_all_mines(&mut self) {
+                self.core.data.flag_all_mines();
+            }
             #[getter]
             pub fn get_game_board(&self) -> PyResult<Vec<Vec<i32>>> {
                 Ok(self.core.data.get_game_board())

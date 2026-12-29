@@ -433,7 +433,23 @@ impl BaseVideo<Vec<Vec<i32>>> {
                     }
                     if u_level >= 1 {
                         let mut g_b = GameBoard::new(self.mine_num);
-                        g_b.set_game_board(&b.game_board);
+                        if b.game_board_state == GameBoardState::Loss
+                            && old_state != GameBoardState::Loss
+                        {
+                            // 回放失败残局与实时游戏结束时一致，展示所有未标的雷；
+                            // 状态机不会自动做这件事（见 loss_then_open_all_mine）。
+                            let mut game_board = b.game_board.clone();
+                            for i in 0..self.height {
+                                for j in 0..self.width {
+                                    if b.board[i][j] == -1 && game_board[i][j] == 10 {
+                                        game_board[i][j] = 16;
+                                    }
+                                }
+                            }
+                            g_b.set_game_board(&game_board);
+                        } else {
+                            g_b.set_game_board(&b.game_board);
+                        }
                         self.game_board_stream.push(Rc::new(RefCell::new(g_b)));
                         if old_state != GameBoardState::Playing {
                             self.delta_time = svi.time;
@@ -1111,7 +1127,6 @@ impl<T> BaseVideo<T> {
             let mut g_b = GameBoard::new(self.mine_num);
             g_b.set_game_board(&vec![vec![10; self.width]; self.height]);
             self.game_board_stream.push(Rc::new(RefCell::new(g_b)));
-            path = 0.0;
         }
         // self.current_time = time;
         let prior_game_board;

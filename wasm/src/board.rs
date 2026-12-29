@@ -1145,6 +1145,12 @@ impl BaseVideo {
     pub fn loss_then_open_all_mine(&mut self) {
         self.core.loss_then_open_all_mine();
     }
+    pub fn draw_all_mines(&mut self) {
+        self.core.draw_all_mines();
+    }
+    pub fn flag_all_mines(&mut self) {
+        self.core.flag_all_mines();
+    }
     pub fn is_valid(&self) -> u8 {
         self.core.is_valid()
     }

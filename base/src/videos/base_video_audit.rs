@@ -154,6 +154,7 @@ impl<T> BaseVideo<T> {
             || self.software == "Vibiter 0.3.1"
             || self.software == "Vibiter 0.5.0"
             || self.software == "Vibiter 0.5.1"
+            || self.software == "Vibiter 0.6.0"
         {
             if self.checksum.iter().all(|&e| e == self.checksum[0]) {
                 // 大概率是使用了测试用的校验和
@@ -706,6 +707,36 @@ mod tests {
             valid_time_period("Vibiter 0.2.2").unwrap(),
             ("1797445359".to_string(), "1798934400".to_string())
         );
+        assert_eq!(
+            valid_time_period("Vibiter 0.3.0").unwrap(),
+            ("1797760383".to_string(), "4102415999".to_string())
+        );
+        assert_eq!(
+            valid_time_period("Vibiter 0.3.1").unwrap(),
+            ("1797768356".to_string(), "4102415999".to_string())
+        );
+        assert_eq!(
+            valid_time_period("Vibiter 0.5.0").unwrap(),
+            ("1798030551".to_string(), "4102415999".to_string())
+        );
+        assert_eq!(
+            valid_time_period("Vibiter 0.5.1").unwrap(),
+            ("1798201496".to_string(), "4102415999".to_string())
+        );
+        assert_eq!(
+            valid_time_period("Vibiter 0.6.0").unwrap(),
+            ("1798549494".to_string(), "4102415999".to_string())
+        );
+    }
+
+    #[test]
+    fn vibiter_060_reaches_is_valid_checks() {
+        let baseline = vibiter_video().is_valid();
+        let mut video = vibiter_video();
+        video.software = "Vibiter 0.6.0".to_string();
+        video.start_time = 1798549494 * 1_000_000;
+        assert_eq!(video.is_valid(), baseline);
+        assert_ne!(video.is_valid(), 1);
     }
 
     #[test]
@@ -862,6 +893,7 @@ mod tests {
             || software == "Vibiter 0.3.1"
             || software == "Vibiter 0.5.0"
             || software == "Vibiter 0.5.1"
+            || software == "Vibiter 0.6.0"
         {
             &[0]
         } else if software.starts_with("元3.1.9") {

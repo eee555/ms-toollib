@@ -392,6 +392,14 @@ pub const SOFTWARE_RULES: &[SoftwareRule] = &[
         legacy_outside_press: false,
         nf_bit_untrusted: false,
     },
+    // 2026-12-31 15:54:12 UTC 打包
+    SoftwareRule {
+        software: "Vibiter 0.6.2",
+        period: (1798732452, 4102415999),
+        allowed_modes: &[0],
+        legacy_outside_press: false,
+        nf_bit_untrusted: false,
+    },
 ];
 
 /// 按 `software` 精确查找已登记的软件规则。
